@@ -11,6 +11,8 @@ import {
 import { AllocationDialog } from './AllocationDialog'
 import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
 import { QuickExpense } from './QuickExpense'
+import { latestPath, openFile, saveReceipt } from '../documents/api'
+import { useQueryClient } from '@tanstack/react-query'
 
 export function Expenses() {
   const { businessId } = useParams()
@@ -44,6 +46,23 @@ function Register({ entityId }: { entityId?: string }) {
   const voidExpense = useVoidExpense()
   const [month, setMonth] = useState('')
   const [splitting, setSplitting] = useState<{ txn: string; total: bigint } | null>(null)
+  const qc = useQueryClient()
+  const [receiptBusy, setReceiptBusy] = useState<string | null>(null)
+  const [receiptError, setReceiptError] = useState<unknown>(null)
+  async function viewReceipt(doc: string) {
+    setReceiptError(null)
+    try { const v = await latestPath(doc); if (v) await openFile(v.storage_path, v.file_name) } catch (e) { setReceiptError(e) }
+  }
+  async function addReceipt(e: { entity_id: string; expense_detail_id: string | null; vendor: string | null; memo: string | null; entry_date: string }, file: File | undefined) {
+    if (!file || !e.expense_detail_id) return
+    setReceiptError(null)
+    setReceiptBusy(e.expense_detail_id)
+    try {
+      await saveReceipt(e.entity_id, e.expense_detail_id, file, `Receipt: ${e.vendor ?? e.memo ?? e.entry_date}`, e.entry_date)
+      void qc.invalidateQueries({ queryKey: ['expenses'] })
+      void qc.invalidateQueries({ queryKey: ['documents'] })
+    } catch (err) { setReceiptError(err) } finally { setReceiptBusy(null) }
+  }
   const all = expenses.data ?? []
   const months = [...new Set(all.map((e) => e.entry_date.slice(0, 7)))].sort().reverse()
   const rows = all.filter((e) => !month || e.entry_date.startsWith(month))
@@ -68,6 +87,15 @@ function Register({ entityId }: { entityId?: string }) {
             <Td className="text-muted">{e.paid_by ? paidBy[e.paid_by] : e.amount_minor < 0 ? 'Reversal' : '—'}</Td>
             <Td className="tabular text-right">{formatMoney(BigInt(e.amount_minor))}</Td>
             <Td className="whitespace-nowrap text-right">
+              {e.receipt_document_id ? (
+                <Button variant="quiet" onClick={() => void viewReceipt(e.receipt_document_id!)}>Receipt</Button>
+              ) : e.expense_detail_id && e.amount_minor > 0 && (
+                <label className="cursor-pointer px-3 py-1.5 text-sm text-muted hover:text-ink">
+                  {receiptBusy === e.expense_detail_id ? 'Saving…' : 'Add receipt'}
+                  <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={receiptBusy !== null}
+                    onChange={(ev) => void addReceipt(e, ev.target.files?.[0])} />
+                </label>
+              )}
               {e.source_transaction_id && e.amount_minor > 0 && (
                 <Button variant="quiet" onClick={() => setSplitting({ txn: e.source_transaction_id!, total: BigInt(e.amount_minor) })}>Split</Button>
               )}
@@ -81,7 +109,7 @@ function Register({ entityId }: { entityId?: string }) {
           </tr>
         ))}
       </Table>
-      <ErrorNote error={voidExpense.error} />
+      <ErrorNote error={voidExpense.error ?? receiptError} />
       {splitting && <AllocationDialog transaction={splitting.txn} total={splitting.total} onClose={() => setSplitting(null)} />}
     </Card>
   )

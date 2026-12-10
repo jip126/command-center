@@ -29,7 +29,7 @@ export type ExpenseLine = {
   entity_id: string; entry_id: string; entry_date: string; account_id: string; account_code: string; account_name: string
   subtype: string; product_id: string | null; amount_minor: number; memo: string | null; vendor: string | null
   paid_by: string | null; owner_treatment: string | null; expense_detail_id: string | null
-  source_transaction_id: string | null; counterparty_entity_id: string | null
+  source_transaction_id: string | null; counterparty_entity_id: string | null; receipt_document_id: string | null
 }
 export type Product = { id: string; entity_id: string; name: string; product_type: string; development_status: string }
 export type Subscription = {

@@ -46,7 +46,7 @@ async function fileSha256(file: File): Promise<string> {
 const safeName = (name: string) => name.replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'file'
 
 /** Uploads a file as the next version of a document. */
-async function uploadVersion(entityId: string, documentId: string, file: File) {
+export async function uploadVersion(entityId: string, documentId: string, file: File) {
   if (file.size > MAX_BYTES) throw new Error('Files can be at most 50 MB.')
   const path = `${entityId}/${documentId}/${crypto.randomUUID()}/${safeName(file.name)}`
   const sha = await fileSha256(file)
@@ -107,4 +107,14 @@ export function formatBytes(n: number | null) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
   return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** Stores a receipt file as a document of the business and attaches it to an expense. */
+export async function saveReceipt(entityId: string, expenseDetailId: string, file: File, title: string, date: string | null) {
+  const id = await unwrap<string>(db().rpc('create_document', {
+    p_entity: entityId, p_title: title, p_category: 'receipt', p_sensitive: false, p_document_date: date, p_expires_on: null, p_notes: null,
+  }))
+  await uploadVersion(entityId, id, file)
+  await unwrap(db().rpc('attach_receipt', { p_detail: expenseDetailId, p_document: id }))
+  return id
 }

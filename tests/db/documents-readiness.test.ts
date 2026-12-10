@@ -167,3 +167,19 @@ describe('Notifications', () => {
     })).toBe(0)
   })
 })
+
+describe('Receipts', () => {
+  test('a receipt document attaches to an expense of the same business only', async () => {
+    await as(db, owner, async (q) => {
+      const fa = (await q(`insert into financial_accounts (entity_id, ownership, nickname, account_type) values ($1, 'business', 'Ops', 'checking') returning id`, [alpha])).rows[0].id
+      const acct = (await q(`select id from accounts where entity_id = $1 and account_type = 'expense' order by code limit 1`, [alpha])).rows[0].id
+      const detail = (await q(`select record_manual_expense($1, '2026-12-01', 1299, 'Office Depot', $2, $3, null, 'Office Depot', null, null, null, false) as id`, [fa, alpha, acct])).rows[0].id
+      const doc = (await q(`select create_document($1, 'Receipt Office Depot', 'receipt') as id`, [alpha])).rows[0].id
+      await q('select attach_receipt($1, $2)', [detail, doc])
+      expect((await q('select receipt_document_id from expense_register where expense_detail_id = $1', [detail])).rows[0].receipt_document_id).toBe(doc)
+      expect((await q(`select count(*)::int as n from document_links where target_id = $1`, [detail])).rows[0].n).toBe(1)
+      const other = (await q(`select create_document($1, 'Wrong business') as id`, [idea])).rows[0].id
+      await expect(q('select attach_receipt($1, $2)', [detail, other])).rejects.toThrow(/same business/)
+    })
+  })
+})

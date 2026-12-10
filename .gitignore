@@ -29,3 +29,6 @@ dist-ssr
 !.env.example
 supabase/.temp
 supabase/.branches
+
+# Copied from node_modules at build time
+public/ocr
