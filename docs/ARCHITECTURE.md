@@ -1,0 +1,44 @@
+# Architecture summary
+
+## Data layers
+
+1. **Source transactions**: what a bank, a CSV or a person said happened (M4).
+2. **Journal entries**: each legal entity's own double-entry ledger.
+3. **Management allocations**: how shared costs are viewed across entities and products (M4).
+
+Each layer points to the one below it, so nothing is counted twice.
+
+## Entities and ownership
+
+- `parties` holds every person or company. A legal entity shares its id with its party row, so companies can own companies.
+- `legal_entities` holds legal identity, formation status (including not formed), stage, fiscal year end and reporting basis.
+- `entity_tax_profiles` holds tax classification separately from entity type, with effective dates.
+- `ownership_interests` are dated links from a party to an entity. Rows are append-only: an ownership change closes one row and opens another. A trigger rejects ownership cycles.
+- A future holding company is just another legal entity; existing LLCs get a new ownership row pointing to it and keep all their records.
+
+## Ledger rules (enforced in Postgres)
+
+- `journal_lines` carry `debit_minor` or `credit_minor` (bigint cents), never both.
+- Line, entry and account must belong to the same entity (composite foreign keys).
+- Entries are created as drafts and posted with `post_journal_entry()`, which requires two or more lines, equal debits and credits, a single currency and an open period.
+- Posted entries and their lines cannot be updated or deleted by anyone; `reverse_journal_entry()` creates the linked mirror entry, once.
+- Owners close and reopen monthly periods with `set_period_status()`; both are audited.
+- `trial_balance` and `ledger_lines` are `security_invoker` views, so they obey RLS.
+
+## Authorization
+
+- `entity_memberships(user_id, entity_id, role)` with roles viewer < employee < partner < accountant < owner.
+- `has_entity_role(entity, min_role)` is the single check used by every policy, and it also requires `aal2` (an MFA session).
+- Only users in `portfolio_owners` can create entities, through `create_legal_entity()`, which also grants them the owner membership.
+- EINs and other identifiers are readable only by accountants and owners.
+- `audit_log` is written by triggers only. No API role can insert, update or delete it.
+
+## Milestones
+
+| Milestone | Status |
+| --- | --- |
+| M0 Scaffold, CI, test harness | Done |
+| M1 Entities, ownership, RLS, audit | Done |
+| M2 Ledger core | Done |
+| M3 Live backend and app shell | Needs owner approval to create Supabase project and Netlify site |
+| M4 to M7 | Planned |
