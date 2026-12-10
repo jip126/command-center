@@ -26,7 +26,7 @@ export const businessNav: NavItem[] = [
   { label: 'Expenses', path: 'expenses' },
   { label: 'Subscriptions', path: 'subscriptions' },
   { label: 'Products', path: 'products' },
-  { label: 'Documents', path: 'documents' },
   { label: 'Tasks and Blockers', path: 'blockers' },
+  { label: 'Documents', path: 'documents' },
   { label: 'Reports', path: 'reports' },
 ]
