@@ -6,6 +6,7 @@ import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
 import { Badge } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
+import { GearMenu } from './GearMenu'
 import { UpdateBanner } from './UpdateBanner'
 import { acrossNav, businessNav, portfolioNav } from './nav'
 
@@ -61,8 +62,6 @@ export function AppShell() {
           {acrossNav.map((item) => (
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
-          <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">App</p>
-          <NavLink to="/settings" className={linkClass}>Settings and backups</NavLink>
         </nav>
         <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
           <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
@@ -70,11 +69,11 @@ export function AppShell() {
         </div>
       </aside>
       <main className="relative flex-1 px-10 py-8">
-        <div className="absolute right-8 top-6"><NotificationBell /></div>
+        <div className="absolute right-8 top-6 flex items-center gap-1"><NotificationBell /><GearMenu /></div>
         <UpdateBanner />
         {businessId ? (
           <div className="mx-auto max-w-6xl">
-            <div className="mb-1 flex items-center gap-3 pr-12">
+            <div className="mb-1 flex items-center gap-3 pr-24">
               <h1 className="text-2xl font-semibold">{current?.legal_name ?? ''}</h1>
               {current && <Badge tone="accent">{stageLabel(current.stage)}</Badge>}
             </div>

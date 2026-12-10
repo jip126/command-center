@@ -12,8 +12,6 @@ export const acrossNav: NavItem[] = [
   { label: 'Financial Accounts', path: '/accounts' },
   { label: 'Expenses', path: '/expenses' },
   { label: 'Subscriptions', path: '/subscriptions' },
-  { label: 'Reports', path: '/reports' },
-  { label: 'CPA Export Center', path: '/cpa-export' },
 ]
 
 // Sub-tabs on each business's page. Revenue and Integrations arrive in later phases.

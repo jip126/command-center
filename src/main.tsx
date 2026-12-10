@@ -18,7 +18,8 @@ import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
 import { Reports } from './modules/reports/Reports'
-import { Settings } from './modules/settings/Settings'
+import { Account } from './modules/settings/Account'
+import { Backups } from './modules/settings/Settings'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
 
@@ -39,8 +40,6 @@ const portfolioScreens: Record<string, React.ReactNode> = {
   '/expenses': <Expenses />,
   '/accounts': <FinancialAccounts />,
   '/subscriptions': <Subscriptions />,
-  '/reports': <Reports />,
-  '/cpa-export': <CpaExport />,
 }
 
 createRoot(document.getElementById('root')!).render(
@@ -53,7 +52,10 @@ createRoot(document.getElementById('root')!).render(
               <Route element={<AppShell />}>
                 <Route index element={<Dashboard />} />
                 <Route path="businesses" element={<Businesses />} />
-                <Route path="settings" element={<Settings />} />
+                <Route path="settings" element={<Account />} />
+                <Route path="backups" element={<Backups />} />
+                <Route path="reports" element={<Reports />} />
+                <Route path="cpa-export" element={<CpaExport />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />

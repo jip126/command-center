@@ -12,10 +12,10 @@ const WORKFLOW = 'https://github.com/jip126/command-center/actions/workflows/bac
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const mb = (n: number | null) => (n == null ? '' : n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`)
 
-export function Settings() {
+export function Backups() {
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="Settings" subtitle="Backups of all your businesses' records and documents." />
+      <PageHeader title="Backups" subtitle="Encrypted copies of all your businesses' records and documents." />
       <div className="space-y-6">
         <BackupKeyCard />
         <BackupHistory />
