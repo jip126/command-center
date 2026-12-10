@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
 import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
-import { Badge } from '../ui/kit'
+import { Badge, Button } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
 import { GearMenu } from './GearMenu'
 import { UpdateBanner } from './UpdateBanner'
@@ -63,7 +63,10 @@ export function AppShell() {
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
         </nav>
-        <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
+        <div className="mt-auto pt-6">
+          <Button className="w-full" onClick={() => setQuick(true)}>Quick Expense <span className="ml-1 opacity-70">N</span></Button>
+        </div>
+        <div className="mt-4 border-t border-line px-2 pt-4 text-sm">
           <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
           <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
         </div>
