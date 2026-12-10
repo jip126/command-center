@@ -59,7 +59,7 @@ Upload the contents of `restore/storage/` into the new project's private
 
 Update `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `netlify.toml`, the
 `SUPABASE_URL` in `.github/workflows/backup.yml`, and the `SUPABASE_DB_URL` and
-`SUPABASE_SERVICE_KEY` repository secrets, then redeploy. Users sign in again
+`SUPABASE_SERVICE_KEY` repository secrets (`BACKUP_TOKEN` stays as it is), then redeploy. Users sign in again
 and re-enroll MFA if the auth schema was not carried over.
 
 ## The automatic restore test
