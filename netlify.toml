@@ -5,6 +5,10 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # Public values: the publishable key is designed to be in the browser; RLS protects the data.
+  # Never put a secret or service-role key here.
+  VITE_SUPABASE_URL = "https://bmpjvksplpxjojjbharh.supabase.co"
+  VITE_SUPABASE_ANON_KEY = "sb_publishable_ZgLxMMrg_WJQM28hIT6Iaw_YxVeVRT3"
 
 [[redirects]]
   from = "/*"
