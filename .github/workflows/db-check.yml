@@ -4,6 +4,9 @@ name: Database connection check
 # connect, without ever printing the password.
 on:
   workflow_dispatch:
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/db-check.yml']
 
 permissions:
   contents: read
