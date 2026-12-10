@@ -41,8 +41,24 @@ Each layer points to the one below it, so nothing is counted twice.
 | M0 Scaffold, CI, test harness | Done |
 | M1 Entities, ownership, RLS, audit | Done |
 | M2 Ledger core | Done |
-| M3 Live backend and app shell | Needs owner approval to create Supabase project and Netlify site |
-| M4 to M7 | Planned |
+| M3 Live backend and app shell | Done |
+| M4 Spending, imports, allocations, subscriptions | Done |
+| M5 Documents, readiness checklist, notifications | Done |
+| M6 Reports and CPA export | Planned |
+| M7 Backups and restore | Planned |
+
+## Documents (M5)
+
+Files live in the private `documents` Storage bucket at
+`<entity>/<document>/<version uuid>/<file name>`. Storage policies allow reading
+when the user can read the document (sensitive ones need accountant or above) and
+uploading only into a document they can write; there are no update or delete
+policies, so stored files are immutable from the app. Downloads use 60-second
+signed URLs. Readiness items check themselves off from evidence: a business
+checking/savings account, a credit card, a payment processor account, an EIN or
+DUNS identifier, or an uploaded operating agreement. Notifications are generated
+on demand by `refresh_notifications()` when the app loads, so no scheduled job is
+needed.
 
 ## Readiness checklist templates (M5)
 

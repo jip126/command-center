@@ -3,6 +3,8 @@ import { Badge, Card, PageHeader } from '../../ui/kit'
 import { formatDate, today } from '../../lib/dates'
 import { formatMoney } from '../../lib/money'
 import { useExpenses } from '../spending/api'
+import { progress, useTasks } from '../tasks/api'
+import { ProgressBar } from '../tasks/Tasks'
 import { useEntity, useEntityTypes, useOwnership, useParties, useRegistrations } from './api'
 import { formationLabel, labelOf, registrationKinds, stageLabel } from './types'
 
@@ -14,6 +16,7 @@ export function Overview() {
   const ownership = useOwnership(businessId)
   const parties = useParties()
   const expenses = useExpenses(businessId)
+  const tasks = useTasks(businessId)
   const e = entity.data
   if (!e) return <p className="text-muted">Loading…</p>
 
@@ -54,8 +57,17 @@ export function Overview() {
           <p className="tabular text-2xl font-semibold">{formatMoney(monthSpend)}</p>
           <p className="mt-1 text-sm text-muted">No revenue yet is normal at this stage.</p>
         </Card>
-        <Card title="Revenue readiness">
-          <p className="text-sm text-muted">The checklist (bank account, credit card, DUNS, registrations and more) arrives in a later milestone.</p>
+        <Card title="Readiness" actions={<Link className="text-sm text-accent" to="blockers">Checklist</Link>}>
+          {(() => {
+            const p = progress(tasks.data ?? [])
+            const next = (tasks.data ?? []).filter((t) => t.is_readiness && (t.status === 'not_started' || t.status === 'in_progress' || t.status === 'blocked')).slice(0, 3)
+            return <>
+              <ProgressBar done={p.done} total={p.total} />
+              {next.length > 0 && <ul className="mt-3 space-y-1 text-sm">
+                {next.map((t) => <li key={t.id} className={t.status === 'blocked' ? 'text-problem' : 'text-muted'}>{t.status === 'blocked' ? 'Blocked: ' : 'Next: '}{t.title}</li>)}
+              </ul>}
+            </>
+          })()}
         </Card>
       </div>
     </div>

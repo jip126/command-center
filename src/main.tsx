@@ -15,6 +15,8 @@ import { Expenses } from './modules/spending/Expenses'
 import { FinancialAccounts } from './modules/spending/FinancialAccounts'
 import { Products } from './modules/spending/Products'
 import { Subscriptions } from './modules/spending/Subscriptions'
+import { Documents } from './modules/documents/Documents'
+import { Tasks } from './modules/tasks/Tasks'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
 
@@ -27,12 +29,16 @@ const businessScreens: Record<string, React.ReactNode> = {
   expenses: <Expenses />,
   subscriptions: <Subscriptions />,
   products: <Products />,
+  documents: <Documents />,
+  blockers: <Tasks />,
 }
 
 const portfolioScreens: Record<string, React.ReactNode> = {
   '/expenses': <Expenses />,
   '/accounts': <FinancialAccounts />,
   '/subscriptions': <Subscriptions />,
+  '/blockers': <Tasks />,
+  '/documents': <Documents />,
 }
 
 createRoot(document.getElementById('root')!).render(

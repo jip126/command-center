@@ -7,6 +7,7 @@ export const portfolioNav: NavItem[] = [
   { label: 'Expenses', path: '/expenses' },
   { label: 'Financial Accounts', path: '/accounts' },
   { label: 'Subscriptions', path: '/subscriptions' },
+  { label: 'Documents', path: '/documents' },
   { label: 'Tasks and Blockers', path: '/blockers' },
   { label: 'Reports', path: '/reports' },
   { label: 'CPA Export Center', path: '/cpa-export' },

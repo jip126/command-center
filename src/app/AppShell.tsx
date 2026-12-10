@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
+import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
 import { businessNav, portfolioNav } from './nav'
 
@@ -68,7 +69,8 @@ export function AppShell() {
           <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
         </div>
       </aside>
-      <main className="flex-1 px-10 py-8">
+      <main className="relative flex-1 px-10 py-8">
+        <div className="absolute right-8 top-6"><NotificationBell /></div>
         <Outlet />
       </main>
       {quick && <QuickExpense defaultEntity={businessId} onClose={() => setQuick(false)} />}
