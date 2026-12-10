@@ -117,7 +117,7 @@ create table public.entity_tax_profiles (
 create table public.entity_identifiers (
   id uuid primary key default gen_random_uuid(),
   entity_id uuid not null references public.legal_entities (id) on delete restrict,
-  kind text not null check (kind in ('ein', 'state_registration', 'state_tax_id', 'other')),
+  kind text not null check (kind in ('ein', 'duns', 'state_registration', 'state_tax_id', 'other')),
   jurisdiction text,
   value text not null,
   notes text,

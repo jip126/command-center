@@ -42,3 +42,13 @@ Each layer points to the one below it, so nothing is counted twice.
 | M2 Ledger core | Done |
 | M3 Live backend and app shell | Needs owner approval to create Supabase project and Netlify site |
 | M4 to M7 | Planned |
+
+## Readiness checklist templates (M5)
+
+Each new business gets a default set of maturation items, each with an
+applicability and completion status, editable per business:
+formation filing, EIN, DUNS number, operating agreement, registered agent,
+business bank account, business credit card, payment processor account,
+developer and store accounts (Apple, Google), required licenses and permits,
+insurance, and state tax registrations. A DUNS number is stored as an
+entity identifier alongside the EIN.
