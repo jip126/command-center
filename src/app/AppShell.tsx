@@ -59,14 +59,12 @@ export function AppShell() {
             <Link to="/businesses?new=1" className="block rounded-lg px-3 py-1.5 text-sm text-accent hover:bg-stone-100">+ Add business</Link>
           </div>
           <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">Across all businesses</p>
+          <Button className="mb-1 w-full justify-center" onClick={() => setQuick(true)}>Quick Expense <span className="ml-1 opacity-70">N</span></Button>
           {acrossNav.map((item) => (
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
         </nav>
-        <div className="mt-auto pt-6">
-          <Button className="w-full" onClick={() => setQuick(true)}>Quick Expense <span className="ml-1 opacity-70">N</span></Button>
-        </div>
-        <div className="mt-4 border-t border-line px-2 pt-4 text-sm">
+        <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
           <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
           <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
         </div>

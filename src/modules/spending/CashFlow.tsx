@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { formatDate } from '../../lib/dates'
 import { formatMoney, sum } from '../../lib/money'
-import { Badge, Button, PageHeader, Table, Td } from '../../ui/kit'
-import { useEntities } from '../entities/api'
-import type { LegalEntity } from '../entities/types'
+import { Button, PageHeader, Table, Td } from '../../ui/kit'
+import { Expenses } from './Expenses'
 import { useCashFlow, useFinancialAccounts, useMarkTransaction, type CashFlowItem } from './api'
 
 const amt = (i: CashFlowItem) => BigInt(i.amount_minor)
@@ -24,39 +23,37 @@ function lastMonths(n: number) {
   })
 }
 
+/** A business's Cash Flow tab: money in versus money out, then its expenses. */
 export function CashFlow() {
+  const { businessId = '' } = useParams()
   const [span, setSpan] = useState(6)
   const months = lastMonths(span)
   const from = `${months[months.length - 1]}-01`
   const flow = useCashFlow(from)
-  const entities = useEntities()
-  const items = flow.data ?? []
+  const items = (flow.data ?? []).filter((i) => i.entity_id === businessId)
   const t = totals(items)
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Cash flow"
-        subtitle="Money in versus money out for each business. A management view, not a formal cash flow statement."
+        subtitle="Revenue versus expenses for this business. A management view, not a formal cash flow statement."
         actions={<div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm">
           {[3, 6, 12].map((n) => (
             <button key={n} onClick={() => setSpan(n)} className={`rounded-lg px-3 py-1.5 ${span === n ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{n} months</button>
           ))}
         </div>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Money in" value={formatMoney(t.inn)} />
-        <Stat label="Money out" value={formatMoney(t.out)} />
+        <Stat label="Revenue (money in)" value={formatMoney(t.inn)} />
+        <Stat label="Expenses (money out)" value={formatMoney(t.out)} />
         <Stat label="Net" value={formatMoney(t.net)} tone={t.net < 0n ? 'attention' : 'good'} />
       </div>
-      <p className="mb-6 text-sm text-muted">
-        Money in comes from deposits in each business's bank accounts once they are linked (bank file import today, automatic connection later).
-        Money out is every expense logged in the app plus withdrawals not yet sorted. Transfers between accounts, card payments and owner
-        contributions or draws are never counted.
+      {flow.isLoading ? <p className="text-muted">Loading…</p> : <FlowDetail entityId={businessId} items={items} months={months} />}
+      <p className="mt-4 text-xs text-muted">
+        Revenue is deposits into this business's bank accounts once they are linked (bank file import today, automatic connection later).
+        Expenses are everything logged in the app plus bank withdrawals not yet sorted. Transfers between accounts, card payments and
+        owner contributions or draws are never counted.
       </p>
-      {flow.isLoading ? <p className="text-muted">Loading…</p> : (
-        <div className="space-y-3">
-          {(entities.data ?? []).map((e) => <BusinessFlow key={e.id} entity={e} items={items.filter((i) => i.entity_id === e.id)} months={months} />)}
-        </div>
-      )}
+      <div className="mt-10"><Expenses /></div>
     </div>
   )
 }
@@ -70,36 +67,26 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'go
   )
 }
 
-function BusinessFlow({ entity, items, months }: { entity: LegalEntity; items: CashFlowItem[]; months: string[] }) {
-  const [open, setOpen] = useState(false)
+function FlowDetail({ entityId, items, months }: { entityId: string; items: CashFlowItem[]; months: string[] }) {
   const accounts = useFinancialAccounts()
   const mark = useMarkTransaction()
-  const linked = (accounts.data ?? []).some((a) => a.entity_id === entity.id && a.is_active && a.ownership === 'business'
+  const linked = (accounts.data ?? []).some((a) => a.entity_id === entityId && a.is_active && a.ownership === 'business'
     && ['checking', 'savings'].includes(a.account_type) && a.connection_status !== 'manual')
-  const t = totals(items)
   const unsorted = items.filter((i) => i.status === 'unreviewed')
   const dupes = items.filter((i) => i.status === 'possible_duplicate')
+  const entity = { id: entityId }
 
   return (
     <div className="rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-      <button className="flex w-full items-center gap-4 px-5 py-4 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={`text-muted transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
-        <span className="flex-1 font-semibold">{entity.legal_name}</span>
-        {(unsorted.length > 0 || dupes.length > 0) && <Badge tone="attention">{unsorted.length + dupes.length} to sort</Badge>}
-        <span className="tabular hidden w-32 text-right text-sm sm:block"><span className="text-muted">In </span>{formatMoney(t.inn)}</span>
-        <span className="tabular hidden w-32 text-right text-sm sm:block"><span className="text-muted">Out </span>{formatMoney(t.out)}</span>
-        <span className={`tabular w-32 text-right text-sm font-medium ${t.net < 0n ? 'text-attention' : ''}`}>{formatMoney(t.net)}</span>
-      </button>
-      {open && (
-        <div className="space-y-5 border-t border-line px-5 py-4">
+        <div className="space-y-5 px-5 py-4">
           {!linked && (
             <div className="rounded-xl border border-attention/30 bg-attention-soft px-4 py-3 text-sm">
               <p className="font-medium text-attention">No bank account linked yet</p>
-              <p className="mt-0.5 text-ink/80">Money in shows up once the business bank account is linked. For now, import its bank file under
+              <p className="mt-0.5 text-ink/80">Revenue shows up once the business bank account is linked. For now, import its bank file under
                 {' '}<Link className="text-accent underline" to={`/b/${entity.id}/accounts`}>Financial Accounts</Link>.</p>
             </div>
           )}
-          <Table head={['Month', 'Money in', 'Money out', 'Net']}>
+          <Table head={['Month', 'Revenue', 'Expenses', 'Net']}>
             {months.map((m) => {
               const mt = totals(items.filter((i) => i.item_date.startsWith(m)))
               return (
@@ -127,17 +114,16 @@ function BusinessFlow({ entity, items, months }: { entity: LegalEntity; items: C
                   </tr>
                 ))}
               </Table>
-              <p className="mt-2 text-xs text-muted">If it is a different expense, categorize it under <Link className="text-accent" to={`/b/${entity.id}/expenses`}>Expenses, Needs review</Link>.</p>
+              <p className="mt-2 text-xs text-muted">If it is a different expense, categorize it under Needs review in the Expenses section below.</p>
             </div>
           )}
           {unsorted.length > 0 && (
             <p className="text-sm">
               {unsorted.length} bank transaction{unsorted.length === 1 ? ' is' : 's are'} counted but not yet sorted.{' '}
-              <Link className="text-accent" to={`/b/${entity.id}/expenses`}>Sort them under Expenses</Link>.
+              Sort them under Needs review in the Expenses section below.
             </p>
           )}
         </div>
-      )}
     </div>
   )
 }

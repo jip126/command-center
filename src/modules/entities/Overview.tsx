@@ -54,7 +54,7 @@ export function Overview() {
             </ul>
           )}
         </Card>
-        <Card title="Spending this month" actions={<Link className="text-sm text-accent" to="expenses">All expenses</Link>}>
+        <Card title="Spending this month" actions={<Link className="text-sm text-accent" to="cash-flow">Cash flow</Link>}>
           <p className="tabular text-2xl font-semibold">{formatMoney(monthSpend)}</p>
           <p className="mt-1 text-sm text-muted">No revenue yet is normal at this stage.</p>
         </Card>

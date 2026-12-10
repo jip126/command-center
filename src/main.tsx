@@ -10,7 +10,6 @@ import { Gate } from './auth/Gate'
 import { Businesses } from './modules/entities/Businesses'
 import { CompanyInfo } from './modules/entities/CompanyInfo'
 import { Overview } from './modules/entities/Overview'
-import { Expenses } from './modules/spending/Expenses'
 import { FinancialAccounts } from './modules/spending/FinancialAccounts'
 import { CashFlow } from './modules/spending/CashFlow'
 import { Subscriptions } from './modules/spending/Subscriptions'
@@ -28,14 +27,13 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30
 const businessScreens: Record<string, React.ReactNode> = {
   company: <CompanyInfo />,
   accounts: <FinancialAccounts />,
-  expenses: <Expenses />,
+  'cash-flow': <CashFlow />,
   subscriptions: <Subscriptions />,
   documents: <Documents />,
   blockers: <Tasks />,
 }
 
 const portfolioScreens: Record<string, React.ReactNode> = {
-  '/cash-flow': <CashFlow />,
   '/subscriptions': <Subscriptions />,
 }
 
@@ -55,7 +53,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="cpa-export" element={<CpaExport />} />
                 <Route path="accounts" element={<FinancialAccounts />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
-                <Route path="expenses" element={<Navigate to="/cash-flow" replace />} />
+                <Route path="expenses" element={<Navigate to="/" replace />} />
+                <Route path="cash-flow" element={<Navigate to="/" replace />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}
@@ -65,6 +64,7 @@ createRoot(document.getElementById('root')!).render(
                 {/* Older links (notifications) still point here. */}
                 <Route path="registrations" element={<Navigate to="../company#filings" relative="path" replace />} />
                 <Route path="reports" element={<BusinessReportsRedirect />} />
+                <Route path="expenses" element={<Navigate to="../cash-flow" relative="path" replace />} />
                 <Route path="products" element={<Navigate to="../subscriptions#products" relative="path" replace />} />
                 {businessNav.filter((i) => i.path).map((i) => (
                   <Route key={i.path} path={i.path} element={businessScreens[i.path] ?? <Placeholder title={i.label} />} />
