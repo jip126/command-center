@@ -89,7 +89,7 @@ schema and data with the Supabase CLI, downloads the `documents` bucket when
 the `SUPABASE_SERVICE_KEY` secret is set, restores the dump into a fresh local
 Supabase database and compares `backup_row_counts()`, then encrypts the tarball
 with `age` to the owner's public key from `backup_settings` and commits it to the
-private `command-center-backups` repository (deploy key in `BACKUP_DEPLOY_KEY`).
+private `command-center-backups` repository (fine-grained token in the `BACKUP_TOKEN` secret, Contents read and write on that repository only).
 Each run writes a row to `backup_runs`; the bell warns when no backup has been
 saved for 8 days. The run also keeps the free project from pausing.
 

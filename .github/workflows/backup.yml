@@ -29,7 +29,7 @@ jobs:
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}
+      BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
       SUPABASE_URL: https://bmpjvksplpxjojjbharh.supabase.co
       BACKUP_REPO: jip126/command-center-backups
       SUPABASE_YES: '1'
@@ -105,11 +105,11 @@ jobs:
           echo "SIZE=$(stat -c %s "$FILE")" >> "$GITHUB_ENV"
           echo "SHA=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Store in the backup repository
-        if: env.RECIPIENT != '' && env.BACKUP_DEPLOY_KEY != ''
+        # BACKUP_TOKEN: a fine-grained token with Contents read and write on the backups repository only.
+        if: env.RECIPIENT != '' && env.BACKUP_TOKEN != ''
         run: |
-          mkdir -p ~/.ssh && echo "$BACKUP_DEPLOY_KEY" > ~/.ssh/backup_key && chmod 600 ~/.ssh/backup_key
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/backup_key -o StrictHostKeyChecking=accept-new"
-          git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/backups
+          git clone --depth 1 "https://x-access-token:${BACKUP_TOKEN}@github.com/${BACKUP_REPO}.git" /tmp/backups
+          git -C /tmp/backups rev-parse -q --verify HEAD > /dev/null || git -C /tmp/backups symbolic-ref HEAD refs/heads/main  # still empty
           mkdir -p "/tmp/backups/$(date -u +%Y)"
           cp "$FILE" "/tmp/backups/$(date -u +%Y)/"
           cd /tmp/backups
@@ -118,7 +118,7 @@ jobs:
           fi
           git add -A
           git -c user.name="Backup bot" -c user.email="noreply@github.com" commit -qm "Backup ${STAMP}"
-          git push -q
+          git push -q origin HEAD
       - name: Keep a copy as a workflow artifact
         if: env.FILE != ''
         uses: actions/upload-artifact@v4
@@ -129,10 +129,10 @@ jobs:
       - name: Record the result
         if: always()
         run: |
-          if [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_DEPLOY_KEY" ] && [ "${{ steps.restore.outcome }}" = "success" ]; then STATUS=ok; MSG=""
-          elif [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_DEPLOY_KEY" ]; then STATUS=failed; MSG="Backup was saved, but the restore test failed. Open the run for details."
+          if [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_TOKEN" ] && [ "${{ steps.restore.outcome }}" = "success" ]; then STATUS=ok; MSG=""
+          elif [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_TOKEN" ]; then STATUS=failed; MSG="Backup was saved, but the restore test failed. Open the run for details."
           elif [ -z "$RECIPIENT" ]; then STATUS=failed; MSG="No backup key yet: create one in Settings, Backups."
-          elif [ -z "$BACKUP_DEPLOY_KEY" ]; then STATUS=failed; MSG="Backup repository is not connected yet."
+          elif [ -z "$BACKUP_TOKEN" ]; then STATUS=failed; MSG="Backup repository is not connected yet."
           else STATUS=failed; MSG="A step failed. Open the run for details."; fi
           RT=$([ "${{ steps.restore.outcome }}" = "success" ] && echo passed || ([ "${{ steps.restore.outcome }}" = "failure" ] && echo failed || echo skipped))
           COUNTS=$(cat out/row_counts.json 2>/dev/null || echo null)
