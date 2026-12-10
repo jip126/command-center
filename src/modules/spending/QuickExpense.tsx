@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { today } from '../../lib/dates'
 import { Button, Dialog, ErrorNote, Field, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
+import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
@@ -45,7 +45,9 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   const shareProblem = !shared ? '' : included.length === 0 ? 'Pick at least one business to share it.'
     : shares.some((x) => x < 0n) ? 'Check the amounts.'
     : total && shareTotal !== total ? `The shares add up to ${formatMoney(shareTotal)}, not ${formatMoney(total)}.` : ''
-  const payer = accounts.data?.find((a) => a.id === f.account)
+  const payer = isPersonalChoice(f.account)
+    ? { ownership: 'personal' as const, entity_id: null }
+    : accounts.data?.find((a) => a.id === f.account)
   const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
 
   async function submit(e: FormEvent) {
@@ -57,9 +59,11 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
     } catch {
       return setAmountError('Enter the amount spent, like 19.99')
     }
-    if (shared) return submitShared(cents)
+    let account: string
+    try { account = await resolvePayFrom(f.account, accounts.data ?? []) } catch (err) { return setSharedError(err) }
+    if (shared) return submitShared(cents, account)
     const detailId = await save.mutateAsync({
-      account: f.account, date: f.date, amountMinor: cents, description: f.description.trim() || v.vendor.trim(),
+      account, date: f.date, amountMinor: cents, description: f.description.trim() || v.vendor.trim(),
       entity: v.entity, expenseAccount: v.expenseAccount, product: v.product || null, vendor: v.vendor.trim() || null,
       ownerTreatment: payer?.ownership === 'personal' ? (v.ownerTreatment || null) : null,
     })
@@ -75,7 +79,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
     onClose()
   }
 
-  async function submitShared(cents: bigint) {
+  async function submitShared(cents: bigint, account: string) {
     if (shareProblem) return
     setSharedSaving(true); setSharedError(null)
     try {
@@ -89,11 +93,11 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
       const owner = payer?.ownership === 'personal' ? (v.ownerTreatment || null) : null
       const ids = lines.length === 1
         ? [await unwrap<string>(db().rpc('record_manual_expense', {
-            p_account: f.account, p_date: f.date, p_amount_minor: lines[0].amount_minor, p_description: description,
+            p_account: account, p_date: f.date, p_amount_minor: lines[0].amount_minor, p_description: description,
             p_entity: lines[0].entity, p_expense_account: lines[0].expense_account, p_product: null, p_vendor: v.vendor.trim() || null,
             p_owner_treatment: owner, p_tax_label: null, p_notes: null, p_is_recurring: false }))]
         : await unwrap<string[]>(db().rpc('record_split_expense', {
-            p_account: f.account, p_date: f.date, p_description: description, p_lines: lines,
+            p_account: account, p_date: f.date, p_description: description, p_lines: lines,
             p_vendor: v.vendor.trim() || null, p_owner_treatment: owner }))
       localStorage.setItem(LAST, JSON.stringify({ account: f.account, entity: SHARED }))
       for (const k of ['transactions', 'expenses', 'financial_accounts', 'tasks']) void qc.invalidateQueries({ queryKey: [k] })
@@ -119,7 +123,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
           <Field label="Date"><Input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
           <Field label="Paid from">
             <Select required value={f.account} onChange={(e) => setF({ ...f, account: e.target.value })}
-              options={[['', 'Choose…'], ...(accounts.data ?? []).filter((a) => a.is_active)
+              options={[['', 'Choose…'], ...personalChoices, ...(accounts.data ?? []).filter((a) => a.is_active && !isAutoPersonal(a))
                 .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''} (${name(a.entity_id)})`] as const)]} />
           </Field>
         </div>

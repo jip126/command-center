@@ -6,7 +6,7 @@ import { allocate, formatMoney, parseMoney, sum } from '../../lib/money'
 import { Badge, Button, Dialog, ErrorNote, Field, Input, Select } from '../../ui/kit'
 import { formatBytes, MAX_BYTES, saveReceipt } from '../documents/api'
 import { useEntities } from '../entities/api'
-import { useFinancialAccounts, useLedgerAccounts } from './api'
+import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts } from './api'
 import { parseReceipt, type ReceiptItem } from './receipt'
 
 type Draft = {
@@ -35,7 +35,7 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
   const [error, setError] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
   const payer = accounts.data?.find((a) => a.id === payFrom)
-  const personal = payer?.ownership === 'personal'
+  const personal = isPersonalChoice(payFrom) || payer?.ownership === 'personal'
   const categories = (ledger.data ?? []).filter((a) => a.entity_id === entity && a.account_type === 'expense')
   const ename = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
   const update = (key: string, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)))
@@ -94,6 +94,8 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
   async function saveAll() {
     setSaving(true)
     setError(null)
+    let account: string
+    try { account = await resolvePayFrom(payFrom, accounts.data ?? []) } catch (e) { setSaving(false); return setError(e) }
     for (const d of ready) {
       update(d.key, { state: 'saving' })
       try {
@@ -101,14 +103,14 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
         const byEntity = new Map<string, string[]>()
         if (d.lines) {
           const ids = await unwrap<string[]>(db().rpc('record_split_expense', {
-            p_account: payFrom, p_date: d.date, p_description: d.vendor.trim() || d.file.name,
+            p_account: account, p_date: d.date, p_description: d.vendor.trim() || d.file.name,
             p_lines: d.lines.map((l) => ({ entity: l.entity, expense_account: l.category, amount_minor: cents(l.amount)!.toString(), notes: l.note || null })),
             p_vendor: d.vendor.trim() || null, p_owner_treatment: personal ? treatment : null,
           }))
           d.lines.forEach((l, i) => byEntity.set(l.entity, [...(byEntity.get(l.entity) ?? []), ids[i]]))
         } else {
           const detail = await unwrap<string>(db().rpc('record_manual_expense', {
-            p_account: payFrom, p_date: d.date, p_amount_minor: parseMoney(d.amount).toString(),
+            p_account: account, p_date: d.date, p_amount_minor: parseMoney(d.amount).toString(),
             p_description: d.vendor.trim() || d.file.name, p_entity: entity, p_expense_account: d.category, p_product: null,
             p_vendor: d.vendor.trim() || null, p_owner_treatment: personal ? treatment : null, p_tax_label: null, p_notes: null,
             p_is_recurring: false,
@@ -143,7 +145,7 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
           </Field>
           <Field label="Paid from">
             <Select value={payFrom} onChange={(e) => setPayFrom(e.target.value)}
-              options={[['', 'Choose…'], ...(accounts.data ?? []).filter((a) => a.is_active)
+              options={[['', 'Choose…'], ...personalChoices, ...(accounts.data ?? []).filter((a) => a.is_active && !isAutoPersonal(a))
                 .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''} (${ename(a.entity_id)})`] as const)]} />
           </Field>
           {personal && (

@@ -267,3 +267,28 @@ export const useCashFlow = (from: string) =>
     queryKey: ['transactions', 'cash_flow', from],
     queryFn: () => unwrap<CashFlowItem[]>(db().from('cash_flow_items').select('*').gte('item_date', from).order('item_date', { ascending: false })),
   })
+
+// "Cash" and "My personal card" in Paid from: personal accounts made on first use, so
+// expenses can be logged before any business account exists.
+export const PAY_CASH = '__cash'
+export const PAY_CARD = '__card'
+const AUTO_NOTE = 'Added by Quick Expense'
+export const isAutoPersonal = (a: FinancialAccount) => a.ownership === 'personal' && a.notes === AUTO_NOTE
+export const isPersonalChoice = (v: string) => v === PAY_CASH || v === PAY_CARD
+export const personalChoices = [[PAY_CASH, 'Cash'], [PAY_CARD, 'Personal card']] as const
+
+export async function resolvePayFrom(value: string, accounts: FinancialAccount[]): Promise<string> {
+  if (!isPersonalChoice(value)) return value
+  const type = value === PAY_CASH ? 'cash' : 'credit_card'
+  const found = accounts.find((a) => isAutoPersonal(a) && a.is_active && a.account_type === type)
+  if (found) return found.id
+  // The cached list may be stale; check the database before adding one.
+  const existing = await unwrap<{ id: string }[]>(db().from('financial_accounts').select('id')
+    .eq('ownership', 'personal').eq('account_type', type).eq('notes', AUTO_NOTE).eq('is_active', true).limit(1))
+  if (existing[0]) return existing[0].id
+  const row = await unwrap<{ id: string }>(db().from('financial_accounts').insert({
+    ownership: 'personal', entity_id: null, account_type: type, notes: AUTO_NOTE,
+    nickname: value === PAY_CASH ? 'Cash' : 'Personal card', institution: value === PAY_CASH ? 'Cash' : 'Personal',
+  }).select('id').single())
+  return row.id
+}
