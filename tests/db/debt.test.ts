@@ -18,10 +18,12 @@ afterAll(async () => { await db?.close() })
 const debtTask = async (q: (s: string, p?: unknown[]) => Promise<{ rows: { status: string }[] }>, e: string) =>
   (await q(`select status from tasks where entity_id = $1 and template_code = 'debt_status'`, [e])).rows[0].status
 
-test('every business gets the debt item; checking "no debt" completes it', async () => {
+test('a new business starts with no debt and the item done; unticking reopens it', async () => {
   await as(db, owner, async (q) => {
+    expect((await q('select debt_status from legal_entities where id = $1', [alpha])).rows[0].debt_status).toBe('none')
+    expect(await debtTask(q, alpha)).toBe('done')
+    await q(`update legal_entities set debt_status = 'unknown' where id = $1`, [alpha])
     expect(await debtTask(q, alpha)).toBe('not_started')
-    expect((await q('select debt_status from legal_entities where id = $1', [alpha])).rows[0].debt_status).toBe('unknown')
     await q(`update legal_entities set debt_status = 'none' where id = $1`, [alpha])
     expect(await debtTask(q, alpha)).toBe('done')
     expect((await q('select debt_status_confirmed_at from legal_entities where id = $1', [alpha])).rows[0].debt_status_confirmed_at).not.toBeNull()

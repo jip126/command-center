@@ -137,7 +137,7 @@ function BusinessAccounts({ entity, accounts, showName, ...props }: RowProps & {
             </span>
           </label>
           {entity.debt_status === 'unknown' && debts.length === 0 && (
-            <Callout title="Confirm there's no debt" text="Tick the box above, or add each loan and line of credit so it can be tracked to payoff." />
+            <Callout title="Add the debt" text="Add each loan and line of credit so it can be tracked to payoff, or tick the box above if there is none." />
           )}
           <ErrorNote error={setDebt.error} />
         </Card>
