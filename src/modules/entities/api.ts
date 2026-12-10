@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { db } from '../../lib/supabase'
 import type { EntityType, Identifier, LegalEntity, OwnershipInterest, Party, Registration } from './types'
+import { byBusinessName } from './types'
 
 async function unwrap<T>(p: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p
@@ -11,7 +12,7 @@ async function unwrap<T>(p: PromiseLike<{ data: T | null; error: { message: stri
 export const useEntities = () =>
   useQuery({
     queryKey: ['entities'],
-    queryFn: () => unwrap<LegalEntity[]>(db().from('legal_entities').select('*').order('legal_name')),
+    queryFn: async () => (await unwrap<LegalEntity[]>(db().from('legal_entities').select('*'))).sort(byBusinessName),
   })
 
 export const useEntity = (id: string | undefined) =>

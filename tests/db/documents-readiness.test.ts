@@ -15,7 +15,7 @@ beforeAll(async () => {
   viewer = await createUser(db)
   stranger = await createUser(db, { portfolioOwner: true })
   alpha = await createEntity(db, owner, 'Alpha Games LLC')
-  idea = await createEntity(db, owner, 'Someday Idea', { formation_status: 'not_formed', stage: 'idea', entity_type: null, jurisdiction: null, formation_date: null })
+  idea = await createEntity(db, owner, 'Someday Idea', { formation_status: 'not_formed', stage: 'development', entity_type: null, jurisdiction: null, formation_date: null })
   await db.admin.query(`insert into entity_memberships (user_id, entity_id, role) values ($1, $2, 'viewer')`, [viewer, alpha])
 })
 afterAll(async () => { await db?.close() })

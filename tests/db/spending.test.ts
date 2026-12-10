@@ -271,7 +271,7 @@ describe('Scenario 7: shared expenses allocate exactly', () => {
   test('a three-way split of $10.00 commits as 3.34 + 3.33 + 3.33', async () => {
     await asCommit(db, owner, async (q) => {
       const t = await txn(q, alphaChecking, '2026-05-14', -1000, 'Shared hosting 3')
-      const gamma = (await q(`select create_legal_entity('Gamma Web', 'idea', 'not_formed') as id`)).rows[0].id
+      const gamma = (await q(`select create_legal_entity('Gamma Web', 'development', 'not_formed') as id`)).rows[0].id
       const set = (await q(`insert into allocation_sets (source_transaction_id, method, total_minor, created_by)
                             values ($1, 'equal', 1000, $2) returning id`, [t, owner])).rows[0].id
       await q(`insert into allocation_lines (allocation_set_id, entity_id, amount_minor)

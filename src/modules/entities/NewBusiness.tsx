@@ -8,7 +8,7 @@ export function NewBusinessDialog({ open, onClose }: { open: boolean; onClose: (
   const types = useEntityTypes()
   const create = useCreateEntity()
   const navigate = useNavigate()
-  const [f, setF] = useState({ legal_name: '', stage: 'idea', formation_status: 'not_formed', entity_type_code: '',
+  const [f, setF] = useState({ legal_name: '', stage: 'development', formation_status: 'not_formed', entity_type_code: '',
                                jurisdiction: '', formation_date: '' })
   const formed = f.formation_status === 'formed' || f.formation_status === 'dissolved'
 

@@ -32,7 +32,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 do $$
 declare e uuid;
 begin
-  e := public.create_legal_entity('RLS Check B LLC', 'idea', 'not_formed');
+  e := public.create_legal_entity('RLS Check B LLC', 'development', 'not_formed');
   perform set_config('rlscheck.entity_b', e::text, true);
 end $$;
 

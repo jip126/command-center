@@ -1,7 +1,6 @@
 export const stages = [
-  ['idea', 'Idea'], ['planning', 'Planning'], ['formation', 'Formation'], ['development', 'Development'],
-  ['pre_launch', 'Pre-launch'], ['launching', 'Launching'], ['revenue_generating', 'Revenue-generating'],
-  ['established', 'Established'], ['suspended', 'Suspended'], ['closed', 'Closed'],
+  ['development', 'Development'], ['formation', 'Formation'], ['pre_launch', 'Pre-launch'], ['launched', 'Launched'],
+  ['revenue_generating', 'Revenue generating'], ['profitable', 'Profitable'], ['closing', 'Closing'], ['closed', 'Closed'],
 ] as const
 export type Stage = (typeof stages)[number][0]
 export const stageLabel = (s: string) => stages.find(([k]) => k === s)?.[1] ?? s
@@ -75,3 +74,8 @@ export type OwnershipInterest = {
 }
 
 export type Identifier = { id: string; entity_id: string; kind: string; jurisdiction: string | null; value: string }
+
+// Businesses are always listed alphabetically, ignoring a leading "The", "A" or "An".
+export const nameSortKey = (name: string) => name.trim().replace(/^(the|an|a)\s+/i, '').toLowerCase()
+export const byBusinessName = <T extends { legal_name: string }>(a: T, b: T) =>
+  nameSortKey(a.legal_name).localeCompare(nameSortKey(b.legal_name), undefined, { numeric: true }) || a.legal_name.localeCompare(b.legal_name)

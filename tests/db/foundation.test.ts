@@ -120,7 +120,7 @@ describe('Scenario 2: multi-state registration does not duplicate entities', () 
 describe('Entities that are not formed yet', () => {
   test('need no EIN, entity type or formation details', async () => {
     const id = await asCommit(db, alice, async (q) =>
-      (await q(`select create_legal_entity('Future Studio', 'idea', 'not_formed') as id`)).rows[0].id)
+      (await q(`select create_legal_entity('Future Studio', 'development', 'not_formed') as id`)).rows[0].id)
     const row = await as(db, alice, async (q) =>
       (await q('select formation_status, entity_type_id from legal_entities where id = $1', [id])).rows[0])
     expect(row).toEqual({ formation_status: 'not_formed', entity_type_id: null })
@@ -184,9 +184,9 @@ describe('Scenarios 3 and 4: future holding company and ownership history', () =
 
   test('circular ownership is rejected, directly and through a chain', async () => {
     await as(db, alice, async (q) => {
-      const x = (await q(`select create_legal_entity('X Holdings', 'planning', 'not_formed') as id`)).rows[0].id
-      const y = (await q(`select create_legal_entity('Y Sub', 'planning', 'not_formed') as id`)).rows[0].id
-      const z = (await q(`select create_legal_entity('Z Sub', 'planning', 'not_formed') as id`)).rows[0].id
+      const x = (await q(`select create_legal_entity('X Holdings', 'development', 'not_formed') as id`)).rows[0].id
+      const y = (await q(`select create_legal_entity('Y Sub', 'development', 'not_formed') as id`)).rows[0].id
+      const z = (await q(`select create_legal_entity('Z Sub', 'development', 'not_formed') as id`)).rows[0].id
       await q(`insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, effective_from) values ($1, $2, 100, '2026-01-01')`, [x, y])
       await q(`insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, effective_from) values ($1, $2, 100, '2026-01-01')`, [y, z])
       await expect(q(`savepoint s; insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, effective_from) values ('${y}', '${x}', 50, '2026-06-01')`))
