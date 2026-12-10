@@ -1,35 +1,38 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { formatDate, today } from '../../lib/dates'
-import { formatMoney, parseMoney } from '../../lib/money'
-import { Button, Card, ErrorNote, Field, Input, Select, Table, Td } from '../../ui/kit'
+import { formatMoney } from '../../lib/money'
+import { Button, Card, ErrorNote, Field, Input, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { mileageAmount, parseMiles, rateLabel, useMileageRates, useRecordTrip, useTrips } from './api'
 
-/** Log a business trip in a personal vehicle. Shown inside Quick Expense. */
+type LegDraft = { from: string; to: string; miles: string }
+const miles = (t: number) => (t / 10).toFixed(1)
+
+/** Log a business trip in a personal vehicle, leg by leg. Shown inside Quick Expense. */
 export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: string; onDone: () => void; onCancel: () => void }) {
   const entities = useEntities()
   const rates = useMileageRates()
   const record = useRecordTrip()
-  const [f, setF] = useState({ entity: defaultEntity ?? '', date: today(), miles: '', useOdometer: false, start: '', end: '', roundTrip: false,
-    origin: '', destination: '', purpose: '', gas: '', treatment: 'due_to_owner' })
+  const [f, setF] = useState({ entity: defaultEntity ?? '', date: today(), purpose: '', metWith: '', discussed: '', treatment: 'due_to_owner' })
+  const [legs, setLegs] = useState<LegDraft[]>([{ from: '', to: '', miles: '' }])
   const [problem, setProblem] = useState('')
   const rate = rates.data?.find((r) => r.year === Number(f.date.slice(0, 4)))
-  const oneWay = f.useOdometer
-    ? (() => { const a = parseMiles(f.start), b = parseMiles(f.end); return a !== null && b !== null && b > a ? b - a : null })()
-    : parseMiles(f.miles)
-  const miles = oneWay === null ? null : oneWay * (f.roundTrip && !f.useOdometer ? 2 : 1)
-  const amount = miles !== null && rate ? mileageAmount(miles, rate.rate_tenth_cents) : null
+  const parsed = legs.map((l) => parseMiles(l.miles))
+  const total = parsed.every((x) => x !== null) ? parsed.reduce<number>((t, x) => t + (x ?? 0), 0) : null
+  const amount = total !== null && rate ? mileageAmount(total, rate.rate_tenth_cents) : null
+  const setLeg = (i: number, patch: Partial<LegDraft>) => setLegs(legs.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const addLeg = (back = false) => {
+    const last = legs[legs.length - 1]
+    setLegs([...legs, back ? { from: last.to, to: legs[0].from, miles: '' } : { from: last.to, to: '', miles: '' }])
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setProblem('')
-    if (miles === null) return setProblem(f.useOdometer ? 'The ending odometer must be higher than the start.' : 'Enter the miles, like 42.3')
+    if (legs.some((l, i) => !l.from.trim() || !l.to.trim() || parsed[i] === null)) return setProblem('Each leg needs a start, an end and its miles (like 12.4).')
     if (!rate) return setProblem(`No mileage rate is set for ${f.date.slice(0, 4)}. Add it under Settings.`)
-    let gas: bigint | null = null
-    if (f.gas.trim()) { try { gas = parseMoney(f.gas) } catch { return setProblem('Enter the gas amount like 18.50, or leave it blank.') } }
-    await record.mutateAsync({ entity: f.entity, date: f.date, milesTenths: miles, purpose: f.purpose.trim(), origin: f.origin.trim(),
-      destination: f.destination.trim(), roundTrip: f.roundTrip, gasMinor: gas, ownerTreatment: f.treatment,
-      odometerStart: f.useOdometer ? Math.floor(parseMiles(f.start)! / 10) : null, odometerEnd: f.useOdometer ? Math.floor(parseMiles(f.end)! / 10) : null })
+    await record.mutateAsync({ entity: f.entity, date: f.date, purpose: f.purpose.trim(), metWith: f.metWith.trim(), discussed: f.discussed.trim(),
+      ownerTreatment: f.treatment, legs: legs.map((l, i) => ({ from: l.from.trim(), to: l.to.trim(), miles_tenths: parsed[i]! })) })
     onDone()
   }
 
@@ -41,35 +44,36 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
             options={[['', 'Choose a business…'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
         </Field>
         <Field label="Date"><Input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-        <Field label="From"><Input value={f.origin} placeholder="Home" onChange={(e) => setF({ ...f, origin: e.target.value })} /></Field>
-        <Field label="To"><Input value={f.destination} placeholder="Client office" onChange={(e) => setF({ ...f, destination: e.target.value })} /></Field>
       </div>
-      <Field label="Business purpose" hint="Keep it specific. Date, miles, destination and purpose make up the trip record your CPA will want.">
-        <Input required value={f.purpose} placeholder="Meeting with the art contractor" onChange={(e) => setF({ ...f, purpose: e.target.value })} />
-      </Field>
-      <div className="flex gap-4 text-sm">
-        <label className="flex items-center gap-2"><input type="radio" checked={!f.useOdometer} onChange={() => setF({ ...f, useOdometer: false })} /> Miles</label>
-        <label className="flex items-center gap-2"><input type="radio" checked={f.useOdometer} onChange={() => setF({ ...f, useOdometer: true })} /> Odometer readings</label>
+      <Field label="Purpose of the trip"><Input required value={f.purpose} placeholder="Art review with the contractor" onChange={(e) => setF({ ...f, purpose: e.target.value })} /></Field>
+      <Field label="Who you met with"><Input value={f.metWith} placeholder="Names and companies" onChange={(e) => setF({ ...f, metWith: e.target.value })} /></Field>
+      <Field label="What was discussed"><TextArea value={f.discussed} onChange={(e) => setF({ ...f, discussed: e.target.value })} /></Field>
+
+      <div>
+        <p className="mb-1 text-sm font-medium">Travel legs</p>
+        <div className="space-y-2">
+          {legs.map((l, i) => (
+            <div key={i} className="grid grid-cols-[1fr_1fr_6rem_1.5rem] items-center gap-2">
+              <Input aria-label={`Leg ${i + 1} from`} placeholder="From" value={l.from} onChange={(e) => setLeg(i, { from: e.target.value })} />
+              <Input aria-label={`Leg ${i + 1} to`} placeholder="To" value={l.to} onChange={(e) => setLeg(i, { to: e.target.value })} />
+              <Input aria-label={`Leg ${i + 1} miles`} placeholder="Miles" inputMode="decimal" value={l.miles} onChange={(e) => setLeg(i, { miles: e.target.value })} />
+              {legs.length > 1
+                ? <button type="button" aria-label={`Remove leg ${i + 1}`} className="text-muted hover:text-problem" onClick={() => setLegs(legs.filter((_, j) => j !== i))}>✕</button>
+                : <span />}
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 flex gap-4 text-sm">
+          <button type="button" className="text-accent" onClick={() => addLeg()}>+ Add a leg</button>
+          {legs[0].from.trim() && <button type="button" className="text-accent" onClick={() => addLeg(true)}>+ Add the trip back to {legs[0].from.trim()}</button>}
+        </div>
       </div>
-      {f.useOdometer ? (
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Odometer at start"><Input required inputMode="numeric" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-          <Field label="Odometer at end"><Input required inputMode="numeric" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 items-end gap-4">
-          <Field label="Miles (one way)"><Input required autoFocus inputMode="decimal" placeholder="0.0" value={f.miles} onChange={(e) => setF({ ...f, miles: e.target.value })} /></Field>
-          <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.roundTrip} onChange={(e) => setF({ ...f, roundTrip: e.target.checked })} /> Round trip (doubles the miles)</label>
-        </div>
-      )}
+
       <div className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
         {rate
-          ? <>{miles !== null ? `${(miles / 10).toFixed(1)} miles × ${rateLabel(rate.rate_tenth_cents)} = ` : `Rate for ${rate.year}: ${rateLabel(rate.rate_tenth_cents)} a mile. `}<strong>{amount !== null && formatMoney(amount)}</strong></>
+          ? <>{total !== null ? `${miles(total)} miles × ${rateLabel(rate.rate_tenth_cents)} = ` : `Rate for ${rate.year}: ${rateLabel(rate.rate_tenth_cents)} a mile.`}<strong>{amount !== null && formatMoney(amount)}</strong></>
           : `No mileage rate is set for ${f.date.slice(0, 4)}. Add it under Settings.`}
       </div>
-      <Field label="Gas paid (optional)" hint="Kept with the trip for your records only. The mileage rate already covers gas, so it is not expensed again.">
-        <Input inputMode="decimal" placeholder="0.00" value={f.gas} onChange={(e) => setF({ ...f, gas: e.target.value })} />
-      </Field>
       <Field label="How should the business record it?" hint="Your CPA can advise which fits. The app records your choice and does not decide tax treatment.">
         <Select value={f.treatment} onChange={(e) => setF({ ...f, treatment: e.target.value })}
           options={[['due_to_owner', 'Owed back to me (reimbursement)'], ['contribution', 'Owner contribution (money put into the business)']]} />
@@ -87,21 +91,35 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
 /** A business's mileage log (shown on its Cash Flow tab when it has trips). */
 export function MileageLog({ entityId }: { entityId: string }) {
   const trips = useTrips(entityId)
+  const [open, setOpen] = useState<string | null>(null)
   const list = (trips.data ?? []).filter((t) => t.expense_status === 'posted')
   if (list.length === 0) return null
   return (
     <Card title="Mileage log">
-      <Table head={['Date', 'Trip', 'Purpose', 'Miles', 'Rate', 'Expensed', 'Gas (record only)']}>
+      <Table head={['Date', 'Purpose', 'Met with', 'Miles', 'Rate', 'Expensed']}>
         {list.map((t) => (
-          <tr key={t.id}>
-            <Td className="whitespace-nowrap">{formatDate(t.trip_date)}</Td>
-            <Td>{[t.origin, t.destination].filter(Boolean).join(' → ') || '—'}{t.round_trip && <span className="text-muted"> (round trip)</span>}</Td>
-            <Td>{t.purpose}</Td>
-            <Td className="tabular">{(t.miles_tenths / 10).toFixed(1)}</Td>
-            <Td className="tabular">{rateLabel(t.rate_tenth_cents)}</Td>
-            <Td className="tabular">{formatMoney(BigInt(t.amount_minor))}</Td>
-            <Td className="tabular text-muted">{t.gas_minor !== null ? formatMoney(BigInt(t.gas_minor)) : ''}</Td>
-          </tr>
+          <Fragment key={t.id}>
+            <tr className="cursor-pointer hover:bg-stone-50" onClick={() => setOpen(open === t.id ? null : t.id)}>
+              <Td className="whitespace-nowrap">{formatDate(t.trip_date)}</Td>
+              <Td className="font-medium">{t.purpose}</Td>
+              <Td>{t.met_with ?? ''}</Td>
+              <Td className="tabular">{miles(t.miles_tenths)}</Td>
+              <Td className="tabular">{rateLabel(t.rate_tenth_cents)}</Td>
+              <Td className="tabular">{formatMoney(BigInt(t.amount_minor))}</Td>
+            </tr>
+            {open === t.id && (
+              <tr className="bg-stone-50">
+                <Td className="text-xs text-muted">Legs</Td>
+                <Td className="text-sm" >
+                  <ul className="space-y-0.5">
+                    {(t.legs ?? []).map((l, i) => <li key={i}>{l.from} → {l.to} <span className="tabular text-muted">{miles(l.miles_tenths)} mi</span></li>)}
+                  </ul>
+                  {t.discussed && <p className="mt-2 whitespace-pre-wrap text-muted">Discussed: {t.discussed}</p>}
+                </Td>
+                <Td /><Td /><Td /><Td />
+              </tr>
+            )}
+          </Fragment>
         ))}
       </Table>
     </Card>

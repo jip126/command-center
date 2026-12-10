@@ -294,9 +294,11 @@ export async function resolvePayFrom(value: string, accounts: FinancialAccount[]
 }
 
 export type MileageRate = { year: number; rate_tenth_cents: number; source: string | null }
+export type TripLeg = { from: string; to: string; miles_tenths: number }
 export type Trip = {
   id: string; entity_id: string; trip_date: string; origin: string | null; destination: string | null; purpose: string
-  miles_tenths: number; round_trip: boolean; rate_tenth_cents: number; amount_minor: number; gas_minor: number | null; expense_status: string
+  met_with: string | null; discussed: string | null; legs: TripLeg[]
+  miles_tenths: number; rate_tenth_cents: number; amount_minor: number; expense_status: string
 }
 export const useMileageRates = () =>
   useQuery({ queryKey: ['mileage_rates'], queryFn: () => unwrap<MileageRate[]>(db().from('mileage_rates').select('year, rate_tenth_cents, source').order('year', { ascending: false })) })
@@ -312,12 +314,10 @@ export const useTrips = (entityId: string) =>
 export function useRecordTrip() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { entity: string; date: string; milesTenths: number; purpose: string; origin: string; destination: string; roundTrip: boolean
-      odometerStart: number | null; odometerEnd: number | null; gasMinor: bigint | null; ownerTreatment: string }) =>
+    mutationFn: (v: { entity: string; date: string; purpose: string; metWith: string; discussed: string; legs: TripLeg[]; ownerTreatment: string }) =>
       unwrap<string>(db().rpc('record_vehicle_trip', {
-        p_entity: v.entity, p_date: v.date, p_miles_tenths: v.milesTenths, p_purpose: v.purpose, p_origin: v.origin || null,
-        p_destination: v.destination || null, p_round_trip: v.roundTrip, p_odometer_start: v.odometerStart, p_odometer_end: v.odometerEnd,
-        p_gas_minor: v.gasMinor === null ? null : v.gasMinor.toString(), p_owner_treatment: v.ownerTreatment,
+        p_entity: v.entity, p_date: v.date, p_purpose: v.purpose, p_legs: v.legs,
+        p_met_with: v.metWith || null, p_discussed: v.discussed || null, p_owner_treatment: v.ownerTreatment,
       })),
     onSuccess: () => invalidateSpending(qc),
   })
