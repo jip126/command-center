@@ -55,6 +55,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="blockers" element={<Navigate to="/" replace />} />
                 <Route path="expenses" element={<Navigate to="/" replace />} />
                 <Route path="cash-flow" element={<Navigate to="/" replace />} />
+                <Route path="subscriptions" element={<Navigate to="/" replace />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}

@@ -9,7 +9,6 @@ export const portfolioNav: NavItem[] = [
 
 // Views that roll up every business.
 export const acrossNav: NavItem[] = [
-  { label: 'Subscriptions', path: '/subscriptions' },
 ]
 
 // Sub-tabs on each business's page. Revenue and Integrations arrive in later phases.
