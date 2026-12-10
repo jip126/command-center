@@ -31,6 +31,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   const sharers = (entities.data ?? []).filter((e) => e.stage !== 'closed' && e.stage !== 'closing')
   const [left, setLeft] = useState<Set<string>>(new Set())
   const [custom, setCustom] = useState<Record<string, string> | null>(null)
+  const [picking, setPicking] = useState(false)
   const shared = v.entity === SHARED
   const included = sharers.filter((e) => !left.has(e.id))
   const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
@@ -123,11 +124,18 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
           </Field>
         </div>
         {amountError && <p className="text-sm text-problem">{amountError}</p>}
-        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={payer?.ownership === 'personal'} allowShared={sharers.length > 1} />
+        <ExpenseFields v={v} set={(p) => { if (p.entity === SHARED && v.entity !== SHARED) { setLeft(new Set()); setPicking(true) } setV({ ...v, ...p }) }} payerIsPersonal={payer?.ownership === 'personal'} allowShared={sharers.length > 1} />
         {shared && (
-          <div className="rounded-xl border border-line px-4 py-3">
+          <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
+            Shared by {included.length === sharers.length ? 'all businesses' : included.map((e) => e.legal_name).join(', ') || 'no one yet'}.{' '}
+            <button type="button" className="underline" onClick={() => setPicking(true)}>Change</button>
+            {shareProblem && <span className="block text-problem">{shareProblem}</span>}
+          </p>
+        )}
+        <Dialog open={picking} title="Who does this expense apply to?" onClose={() => setPicking(false)}>
+          <div>
             <div className="mb-2 flex items-center justify-between text-sm">
-              <span className="font-medium">Split between</span>
+              <span className="text-muted">All businesses are selected to start. Untick any it doesn't apply to.</span>
               <button type="button" className="text-accent" onClick={() => setCustom(custom ? null
                 : Object.fromEntries(included.map((e, i) => [e.id, toDecimal(equal[i] ?? 0n)])))}>{custom ? 'Split equally' : 'Custom amounts'}</button>
             </div>
@@ -150,7 +158,8 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
             {shareProblem && <p className="mt-2 text-sm text-problem">{shareProblem}</p>}
             {payer?.entity_id && <p className="mt-2 text-xs text-muted">{name(payer.entity_id)} pays; the other businesses' shares are recorded as owed to it.</p>}
           </div>
-        )}
+          <div className="mt-4 flex justify-end"><Button type="button" onClick={() => setPicking(false)} disabled={included.length === 0}>Done</Button></div>
+        </Dialog>
         <Field label="Description (optional)"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         {payer && payer.entity_id && v.entity && !shared && payer.entity_id !== v.entity && (
           <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
