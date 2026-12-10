@@ -10,7 +10,6 @@ import { Gate } from './auth/Gate'
 import { Businesses } from './modules/entities/Businesses'
 import { CompanyInfo } from './modules/entities/CompanyInfo'
 import { Overview } from './modules/entities/Overview'
-import { Ownership } from './modules/entities/Ownership'
 import { Registrations } from './modules/entities/Registrations'
 import { Expenses } from './modules/spending/Expenses'
 import { FinancialAccounts } from './modules/spending/FinancialAccounts'
@@ -24,7 +23,6 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30
 const businessScreens: Record<string, React.ReactNode> = {
   company: <CompanyInfo />,
   registrations: <Registrations />,
-  ownership: <Ownership />,
   accounts: <FinancialAccounts />,
   expenses: <Expenses />,
   subscriptions: <Subscriptions />,

@@ -17,7 +17,6 @@ export const businessNav: NavItem[] = [
   { label: 'Overview', path: '' },
   { label: 'Company Information', path: 'company' },
   { label: 'Registrations', path: 'registrations' },
-  { label: 'Ownership', path: 'ownership' },
   { label: 'Documents', path: 'documents' },
   { label: 'Financial Accounts', path: 'accounts' },
   { label: 'Expenses', path: 'expenses' },

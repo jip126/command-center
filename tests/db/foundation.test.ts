@@ -135,16 +135,19 @@ describe('Entities that are not formed yet', () => {
 describe('Scenarios 3 and 4: future holding company and ownership history', () => {
   test('a holding company is added later without recreating the subsidiary, and history is kept', async () => {
     await as(db, alice, async (q) => {
-      const person = (await q(`insert into parties (kind, display_name, user_id) values ('person', 'Alice Owner', $1) returning id`, [alice])).rows[0].id
-      // Alice owns the LLC directly from formation.
-      await q(`insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, voting_pct, effective_from)
-               values ($1, $2, 100, 100, '2026-01-15')`, [person, entityA])
+      // Alice owns the LLC directly from formation: recorded automatically when it was created.
+      const auto = (await q(`select owner_party_id, economic_pct::text, effective_from::text from ownership_interests where owned_entity_id = $1`, [entityA])).rows
+      expect(auto).toHaveLength(1)
+      expect(auto[0]).toMatchObject({ economic_pct: '100.000000', effective_from: '2026-01-15' })
+      const person = auto[0].owner_party_id
+      expect((await q('select user_id from parties where id = $1', [person])).rows[0].user_id).toBe(alice)
       const before = (await q('select count(*)::int as n from journal_entries')).rows[0].n
 
       // Years later a holding company is formed and takes over ownership.
       const holdco = (await q(`select create_legal_entity('Alice Holdings Inc', 'formation', 'in_formation') as id`)).rows[0].id
-      await q(`insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, voting_pct, effective_from)
-               values ($1, $2, 100, 100, '2028-01-01')`, [person, holdco])
+      // The new holding company is also owned by Alice automatically, from the day it was added.
+      expect((await q('select owner_party_id from ownership_interests where owned_entity_id = $1', [holdco])).rows
+        .map((r) => r.owner_party_id)).toEqual([person])
       await q(`update ownership_interests set effective_to = '2028-07-01'
                where owner_party_id = $1 and owned_entity_id = $2 and effective_to is null`, [person, entityA])
       await q(`insert into ownership_interests (owner_party_id, owned_entity_id, economic_pct, voting_pct, effective_from)

@@ -14,6 +14,7 @@ Each layer points to the one below it, so nothing is counted twice.
 - `legal_entities` holds legal identity, formation status (including not formed), stage, fiscal year end and reporting basis.
 - `entity_tax_profiles` holds tax classification separately from entity type, with effective dates.
 - `ownership_interests` are dated links from a party to an entity. Rows are append-only: an ownership change closes one row and opens another. A trigger rejects ownership cycles.
+- Every new business is recorded as 100% owned by the user who added it (`create_legal_entity`), so there is no ownership screen to maintain. The history model stays for a future holding company or successor owner.
 - A future holding company is just another legal entity; existing LLCs get a new ownership row pointing to it and keep all their records.
 
 ## Ledger rules (enforced in Postgres)
