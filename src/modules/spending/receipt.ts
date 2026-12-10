@@ -1,7 +1,8 @@
 // Reads a receipt's text and guesses the vendor, date and total. Everything
 // runs in the browser; the guesses are shown for the user to confirm.
 
-export type ReceiptGuess = { vendor: string; date: string | null; total: string | null; tax: string | null }
+export type ReceiptItem = { description: string; amount: string }
+export type ReceiptGuess = { vendor: string; date: string | null; total: string | null; tax: string | null; items: ReceiptItem[] }
 
 const AMOUNT = /(?:^|[^\d.,])(\d{1,3}(?:,\d{3})+|\d+)[.,](\d{2})(?![\d])/g
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -62,7 +63,18 @@ export function parseReceipt(text: string): ReceiptGuess {
   const taxLine = lines.find((l) => /\b(sales\s*)?tax\b/i.test(l) && !/total|before|pre-?tax/i.test(l))
   const tax = taxLine ? amounts(taxLine).at(-1) : undefined
 
+  // Item lines: one amount, some words, and not a total, tax, payment or change line.
+  const SKIP = /total|tax|tip|gratuity|change|cash|visa|mastercard|amex|discover|debit|credit|card|balance|amount|paid|payment|savings|discount|tender|auth/i
+  const items = lines.flatMap((l) => {
+    const a = amounts(l)
+    if (a.length === 0 || SKIP.test(l)) return []
+    const description = l.replace(AMOUNT, ' ').replace(/[$@x×]\s*$/i, '').replace(/\s+/g, ' ').trim()
+    if ((description.match(/\p{L}/gu)?.length ?? 0) < 2 || a.at(-1)! <= 0n) return []
+    return [{ description: tidy(description).slice(0, 80), amount: toText(a.at(-1)!) }]
+  }).slice(0, 30)
+
   return {
+    items,
     vendor: vendorLine ? tidy(vendorLine).slice(0, 80) : '',
     date: findDate(text),
     total: total != null && total > 0n ? toText(total) : null,

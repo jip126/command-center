@@ -87,12 +87,12 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
 export const Td = ({ children, className = '' }: { children?: ReactNode; className?: string }) =>
   <td className={`px-3 py-2.5 align-top ${className}`}>{children}</td>
 
-export function Dialog({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   if (!open) return null
   return (
     <div className="fixed inset-0 z-20 flex items-start justify-center overflow-y-auto bg-stone-900/20 px-4 py-16"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-lg rounded-2xl border border-line bg-card p-6 shadow-lg">
+      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} rounded-2xl border border-line bg-card p-6 shadow-lg`}>
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="text-muted hover:text-ink">✕</button>

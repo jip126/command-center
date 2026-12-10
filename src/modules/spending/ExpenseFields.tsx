@@ -24,7 +24,7 @@ export function ExpenseFields({ v, set, payerIsPersonal }: {
       </Field>
       <Field label="Category">
         <Select required value={v.expenseAccount} onChange={(e) => set({ expenseAccount: e.target.value })} disabled={!v.entity}
-          options={[['', 'Choose…'], ...categories.map((a) => [a.id, `${a.code} ${a.name}`] as const)]} />
+          options={[['', 'Choose…'], ...categories.map((a) => [a.id, a.name] as const)]} />
       </Field>
       <Field label="Vendor"><Input value={v.vendor} onChange={(e) => set({ vendor: e.target.value })} /></Field>
       <Field label="Product (optional)">

@@ -14,7 +14,8 @@ SALES TAX 7%     3.32
 TOTAL           50.81
 VISA ****1111   50.81
 THANK YOU`)
-    expect(g).toEqual({ vendor: 'Office Depot 1234', date: '2026-12-08', total: '50.81', tax: '3.32' })
+    expect(g).toEqual({ vendor: 'Office Depot 1234', date: '2026-12-08', total: '50.81', tax: '3.32',
+      items: [{ description: 'Paper A4', amount: '12.99' }, { description: 'Ink Black', amount: '34.50' }] })
   })
 
   test('an online invoice with amount due and thousands', () => {

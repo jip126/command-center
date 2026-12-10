@@ -49,3 +49,13 @@ test('CPA exports are logged by accountants and owners only, and cannot be edite
   await expect(as(db, viewer, (q) => q(`insert into cpa_exports (entity_ids, period_from, period_to, formats, file_name)
              values (array[$1::uuid], '2026-01-01', '2026-12-31', array['csv'], 'x.zip')`, [alpha]))).rejects.toThrow(/row-level security/)
 })
+
+test('every business has travel, meals and marketing categories', async () => {
+  await as(db, owner, async (q) => {
+    const names = (await q(`select name from accounts where entity_id = $1 and code between '7000' and '7999' order by code`, [alpha])).rows.map((r) => r.name)
+    expect(names).toContain('Travel: airfare')
+    expect(names).toContain('Meals: with customers or partners')
+    expect(names).toContain('Marketing: events, trade shows and conferences')
+    expect((await q(`select name from accounts where entity_id = $1 and code = '6800'`, [alpha])).rows[0].name).toBe('Marketing: other advertising')
+  })
+})

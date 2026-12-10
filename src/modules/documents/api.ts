@@ -109,12 +109,14 @@ export function formatBytes(n: number | null) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-/** Stores a receipt file as a document of the business and attaches it to an expense. */
-export async function saveReceipt(entityId: string, expenseDetailId: string, file: File, title: string, date: string | null) {
+/** Stores a receipt file as a document of the business and attaches it to one or more of its expenses. */
+export async function saveReceipt(entityId: string, expenseDetailId: string | string[], file: File, title: string, date: string | null) {
   const id = await unwrap<string>(db().rpc('create_document', {
     p_entity: entityId, p_title: title, p_category: 'receipt', p_sensitive: false, p_document_date: date, p_expires_on: null, p_notes: null,
   }))
   await uploadVersion(entityId, id, file)
-  await unwrap(db().rpc('attach_receipt', { p_detail: expenseDetailId, p_document: id }))
+  for (const d of Array.isArray(expenseDetailId) ? expenseDetailId : [expenseDetailId]) {
+    await unwrap(db().rpc('attach_receipt', { p_detail: d, p_document: id }))
+  }
   return id
 }
