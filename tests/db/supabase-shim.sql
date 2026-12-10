@@ -1,20 +1,7 @@
 -- Minimal stand-in for the parts of Supabase that our migrations rely on.
 -- Used ONLY for local and CI tests against plain Postgres. Never applied to Supabase.
--- Roles are cluster-wide and test files run in parallel, so tolerate a
--- concurrent creation of the same role.
-do $$
-declare r text;
-begin
-  foreach r in array array['anon', 'authenticated', 'service_role'] loop
-    begin
-      if not exists (select 1 from pg_roles where rolname = r) then
-        execute format('create role %I nologin noinherit', r);
-      end if;
-    exception when unique_violation or duplicate_object then null;
-    end;
-  end loop;
-  alter role service_role bypassrls;
-end $$;
+-- The API roles (anon, authenticated, service_role) are cluster-wide, so
+-- tests/db/global-setup.ts creates them once before any test file runs.
 
 create schema if not exists auth;
 create schema if not exists extensions;
