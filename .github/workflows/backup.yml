@@ -61,7 +61,8 @@ jobs:
           mkdir -p out/storage
           npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" --role-only -f out/roles.sql
           npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" -f out/schema.sql
-          npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy -f out/data.sql
+          npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy \
+            -x storage.buckets_vectors -x storage.vector_indexes -f out/data.sql
           psql "$SUPABASE_DB_URL" -At -c "select public.backup_row_counts()" > out/row_counts.json
           cat out/row_counts.json
       - name: Download document files
