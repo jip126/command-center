@@ -6,6 +6,7 @@ import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
 import { Badge } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
+import { UpdateBanner } from './UpdateBanner'
 import { acrossNav, businessNav, portfolioNav } from './nav'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -70,6 +71,7 @@ export function AppShell() {
       </aside>
       <main className="relative flex-1 px-10 py-8">
         <div className="absolute right-8 top-6"><NotificationBell /></div>
+        <UpdateBanner />
         {businessId ? (
           <div className="mx-auto max-w-6xl">
             <div className="mb-1 flex items-center gap-3 pr-12">
