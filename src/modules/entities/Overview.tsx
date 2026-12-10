@@ -5,8 +5,9 @@ import { formatMoney } from '../../lib/money'
 import { useExpenses } from '../spending/api'
 import { progress, useTasks } from '../tasks/api'
 import { ProgressBar } from '../tasks/Tasks'
+import { EstablishmentCard } from '../tasks/Establishment'
 import { useEntity, useEntityTypes, useOwnership, useParties, useRegistrations } from './api'
-import { formationLabel, labelOf, registrationKinds } from './types'
+import { formationLabel, isPreLaunch, labelOf, registrationKinds } from './types'
 
 export function Overview() {
   const { businessId = '' } = useParams()
@@ -39,6 +40,7 @@ export function Overview() {
         {e.formation_jurisdiction && <span>· {e.formation_jurisdiction}</span>}
         {ownerText && <span>· Owned by {ownerText}</span>}
       </p>
+      {isPreLaunch(e) && <div className="mb-6"><EstablishmentCard entity={e} /></div>}
       <div className="grid gap-6 md:grid-cols-2">
         <Card title="Upcoming obligations" actions={<Link className="text-sm text-accent" to="company#filings">All filings</Link>}>
           {upcoming.length === 0 ? <p className="text-sm text-muted">Nothing due.</p> : (
@@ -56,7 +58,7 @@ export function Overview() {
           <p className="tabular text-2xl font-semibold">{formatMoney(monthSpend)}</p>
           <p className="mt-1 text-sm text-muted">No revenue yet is normal at this stage.</p>
         </Card>
-        <Card title="Readiness" actions={<Link className="text-sm text-accent" to="blockers">Checklist</Link>}>
+        {!isPreLaunch(e) && <Card title="Readiness" actions={<Link className="text-sm text-accent" to="blockers">Checklist</Link>}>
           {(() => {
             const p = progress(tasks.data ?? [])
             const next = (tasks.data ?? []).filter((t) => t.is_readiness && (t.status === 'not_started' || t.status === 'in_progress' || t.status === 'blocked')).slice(0, 3)
@@ -67,7 +69,7 @@ export function Overview() {
               </ul>}
             </>
           })()}
-        </Card>
+        </Card>}
       </div>
     </div>
   )

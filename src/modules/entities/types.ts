@@ -79,3 +79,6 @@ export type Identifier = { id: string; entity_id: string; kind: string; jurisdic
 export const nameSortKey = (name: string) => name.trim().replace(/^(the|an|a)\s+/i, '').toLowerCase()
 export const byBusinessName = <T extends { legal_name: string }>(a: T, b: T) =>
   nameSortKey(a.legal_name).localeCompare(nameSortKey(b.legal_name), undefined, { numeric: true }) || a.legal_name.localeCompare(b.legal_name)
+
+// Until a business has launched, its dashboards lead with what is left to set it up.
+export const isPreLaunch = (e: { stage: string }) => ['development', 'formation', 'pre_launch'].includes(e.stage)

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useEntities } from '../modules/entities/api'
 import { formationLabel, stageLabel } from '../modules/entities/types'
 import { Badge } from '../ui/kit'
+import { EstablishmentOverview } from '../modules/tasks/Establishment'
 
 export function Dashboard() {
   const entities = useEntities()
@@ -26,6 +27,7 @@ export function Dashboard() {
           </section>
         ))}
       </div>
+      <EstablishmentOverview entities={list} />
       {list.length > 0 && (
         <>
           <h2 className="mt-10 mb-4 text-lg font-semibold">Businesses</h2>
