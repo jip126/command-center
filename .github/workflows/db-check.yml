@@ -25,17 +25,21 @@ jobs:
           raw = os.environ.get("SUPABASE_DB_URL", "")
           print("set:", bool(raw))
           print("leading/trailing whitespace or newline:", raw != raw.strip())
-          p = u.urlsplit(raw.strip())
-          pw = p.password or ""
+          print("contains square brackets anywhere:", "[" in raw or "]" in raw)
+          print("contains YOUR-PASSWORD placeholder:", "YOUR-PASSWORD" in raw)
+          print("number of @ signs (should be 1):", raw.count("@"))
+          safe = raw.strip().replace("[", "").replace("]", "")
+          p = u.urlsplit(safe.rsplit("@", 1)[0].split("//", 1)[0] + "//" + "x:y@" + safe.rsplit("@", 1)[1])
+          creds = safe.split("//", 1)[1].rsplit("@", 1)[0]
+          pw = creds.split(":", 1)[1] if ":" in creds else ""
+          print("user:", creds.split(":", 1)[0])
           print("scheme:", p.scheme)
-          print("user:", p.username)
           print("host:", p.hostname, "port:", p.port, "database:", p.path.lstrip("/"))
           print("password length:", len(pw))
-          print("password has square brackets:", "[" in pw or "]" in pw)
-          print("password still says YOUR-PASSWORD:", "YOUR-PASSWORD" in raw)
           print("password has characters other than letters and digits:", bool(re.search(r"[^A-Za-z0-9]", pw)))
           print("password has percent-encoding:", "%" in pw)
       - name: Try to connect
+        if: always()
         run: |
           sudo apt-get install -y -qq postgresql-client >/dev/null
           psql "$(echo "$SUPABASE_DB_URL" | tr -d '\r\n' | xargs)" -tAc "select 'connected as ' || current_user"
