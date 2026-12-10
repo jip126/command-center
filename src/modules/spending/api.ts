@@ -257,3 +257,13 @@ export function useSaveAllocation() {
     onSuccess: () => invalidateSpending(qc),
   })
 }
+
+export type CashFlowItem = {
+  entity_id: string; item_date: string; direction: 'in' | 'out'; status: 'counted' | 'unreviewed' | 'possible_duplicate'
+  amount_minor: number; label: string; counterparty: string | null; source_transaction_id: string | null; account_name: string | null
+}
+export const useCashFlow = (from: string) =>
+  useQuery({
+    queryKey: ['transactions', 'cash_flow', from],
+    queryFn: () => unwrap<CashFlowItem[]>(db().from('cash_flow_items').select('*').gte('item_date', from).order('item_date', { ascending: false })),
+  })

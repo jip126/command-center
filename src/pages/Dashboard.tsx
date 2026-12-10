@@ -22,7 +22,7 @@ export function Dashboard() {
     { title: 'Businesses', value: String(list.length), note: list.length ? 'In your portfolio' : 'Add your first business to begin' },
     { title: 'Business cash', value: formatMoney(cash), note: 'Bank balances across all businesses', to: '/accounts' },
     { title: 'Business debt', value: formatMoney(debt), note: debt > 0n ? 'Owed across all businesses' : 'No debt recorded', to: '/accounts', tone: debt > 0n ? 'text-attention' : '' },
-    { title: 'Spent this month', value: formatMoney(spent), note: 'Across all businesses', to: '/expenses' },
+    { title: 'Spent this month', value: formatMoney(spent), note: 'Across all businesses', to: '/cash-flow' },
   ]
 
   return (

@@ -115,7 +115,7 @@ export function Subscribers() {
         <Card>
           <p className="font-medium">No products yet</p>
           <p className="mt-1 text-sm text-muted">Subscribers are tracked per product. Add the app or game under this business's Products and projects first.</p>
-          {entityId && <Link className="mt-3 inline-block text-sm text-accent" to={`/b/${entityId}/products`}>Go to Products and projects</Link>}
+          {entityId && <Link className="mt-3 inline-block text-sm text-accent" to={`/b/${entityId}/subscriptions#products`} reloadDocument>Add a product</Link>}
         </Card>
       ) : (
         <div className="space-y-6">

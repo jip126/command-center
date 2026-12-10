@@ -9,7 +9,7 @@ export const portfolioNav: NavItem[] = [
 
 // Views that roll up every business.
 export const acrossNav: NavItem[] = [
-  { label: 'Expenses', path: '/expenses' },
+  { label: 'Cash Flow', path: '/cash-flow' },
   { label: 'Subscriptions', path: '/subscriptions' },
 ]
 
@@ -21,7 +21,5 @@ export const businessNav: NavItem[] = [
   { label: 'Financial Accounts', path: 'accounts' },
   { label: 'Expenses', path: 'expenses' },
   { label: 'Subscriptions', path: 'subscriptions' },
-  { label: 'Products', path: 'products' },
   { label: 'Tasks and Blockers', path: 'blockers' },
-  { label: 'Reports', path: 'reports' },
 ]

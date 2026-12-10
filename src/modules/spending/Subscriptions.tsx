@@ -1,3 +1,4 @@
+import { Products } from './Products'
 import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { daysFromToday, formatDate } from '../../lib/dates'
@@ -24,17 +25,19 @@ function monthly(s: Subscription): bigint {
 }
 
 export function Subscriptions() {
-  const [tab, setTab] = useState<'paid' | 'subscribers'>('paid')
+  const { businessId } = useParams()
+  const [tab, setTab] = useState<'paid' | 'subscribers' | 'products'>(() => (location.hash === '#products' ? 'products' : 'paid'))
+  const tabs = [['paid', 'Paid by the business'], ['subscribers', 'Our subscribers'], ...(businessId ? [['products', 'Products'] as const] : [])] as const
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Subscriptions" subtitle="What the business pays for, and who subscribes to the business's products." />
       <div className="mb-5 flex w-fit gap-1 rounded-xl bg-stone-100 p-1 text-sm">
-        {([['paid', 'Paid by the business'], ['subscribers', 'Our subscribers']] as const).map(([k, label]) => (
+        {tabs.map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`rounded-lg px-4 py-1.5 ${tab === k ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{label}</button>
         ))}
       </div>
-      {tab === 'paid' ? <PaidSubscriptions /> : <Subscribers />}
+      {tab === 'paid' ? <PaidSubscriptions /> : tab === 'subscribers' ? <Subscribers /> : <Products />}
     </div>
   )
 }

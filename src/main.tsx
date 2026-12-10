@@ -12,12 +12,12 @@ import { CompanyInfo } from './modules/entities/CompanyInfo'
 import { Overview } from './modules/entities/Overview'
 import { Expenses } from './modules/spending/Expenses'
 import { FinancialAccounts } from './modules/spending/FinancialAccounts'
-import { Products } from './modules/spending/Products'
+import { CashFlow } from './modules/spending/CashFlow'
 import { Subscriptions } from './modules/spending/Subscriptions'
 import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
-import { Reports } from './modules/reports/Reports'
+import { BusinessReportsRedirect, Reports } from './modules/reports/Reports'
 import { Account } from './modules/settings/Account'
 import { Backups } from './modules/settings/Settings'
 import { Dashboard } from './pages/Dashboard'
@@ -30,15 +30,12 @@ const businessScreens: Record<string, React.ReactNode> = {
   accounts: <FinancialAccounts />,
   expenses: <Expenses />,
   subscriptions: <Subscriptions />,
-  products: <Products />,
   documents: <Documents />,
   blockers: <Tasks />,
-  reports: <Reports />,
 }
 
 const portfolioScreens: Record<string, React.ReactNode> = {
-  '/expenses': <Expenses />,
-  '/accounts': <FinancialAccounts />,
+  '/cash-flow': <CashFlow />,
   '/subscriptions': <Subscriptions />,
 }
 
@@ -56,7 +53,9 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="backups" element={<Backups />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="cpa-export" element={<CpaExport />} />
+                <Route path="accounts" element={<FinancialAccounts />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
+                <Route path="expenses" element={<Navigate to="/cash-flow" replace />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}
@@ -65,6 +64,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route index element={<Overview />} />
                 {/* Older links (notifications) still point here. */}
                 <Route path="registrations" element={<Navigate to="../company#filings" relative="path" replace />} />
+                <Route path="reports" element={<BusinessReportsRedirect />} />
+                <Route path="products" element={<Navigate to="../subscriptions#products" relative="path" replace />} />
                 {businessNav.filter((i) => i.path).map((i) => (
                   <Route key={i.path} path={i.path} element={businessScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { formatMoney } from '../../lib/money'
-import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td } from '../../ui/kit'
+import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, Select, Table, Td } from '../../ui/kit'
 import { useAddProduct, useExpenses, useProducts } from './api'
 
 const types = [['game', 'Game'], ['app', 'App'], ['website', 'Website'], ['service', 'Service'], ['location', 'Location'], ['other', 'Other']] as const
@@ -16,10 +16,9 @@ export function Products() {
   const spent = (id: string) => (expenses.data ?? []).filter((e) => e.product_id === id).reduce((s, e) => s + BigInt(e.amount_minor), 0n)
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <PageHeader title="Products and projects" subtitle="Tag expenses to a product to see what each one costs."
-        actions={<Button onClick={() => setAdding(true)}>Add product</Button>} />
-      <Card>
+    <div>
+      <Card title="Products and projects" actions={<Button onClick={() => setAdding(true)}>Add product</Button>}>
+        <p className="-mt-2 mb-3 text-sm text-muted">Subscription types, add-ons and expenses can be tied to a product to see what each one earns and costs.</p>
         <Table head={['Name', 'Type', 'Stage', 'Spent to date']}
           empty={products.isLoading ? 'Loading…' : list.length === 0 ? 'No products yet.' : undefined}>
           {list.map((p) => (

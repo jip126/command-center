@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { formatMoney, sum } from '../../lib/money'
 import { display, type ReportTable } from '../../lib/table'
 import { Button, Card, ErrorNote, Input, PageHeader, Select, Table, Td } from '../../ui/kit'
@@ -54,9 +54,27 @@ export function ReportView({ table }: { table: ReportTable }) {
   )
 }
 
-export function Reports() {
+/** Old per-business Reports links land on the one Reports page. */
+export function BusinessReportsRedirect() {
   const { businessId } = useParams()
-  return businessId ? <BusinessReports entityId={businessId} /> : <PortfolioReports />
+  return <Navigate to={`/reports?b=${businessId}`} replace />
+}
+
+// One Reports page (gear menu): all businesses side by side, or one business in detail.
+export function Reports() {
+  const [params, setParams] = useSearchParams()
+  const entities = useEntities()
+  const picked = params.get('b') ?? ''
+  return (
+    <div>
+      <div className="mx-auto mb-6 flex max-w-6xl items-center gap-3">
+        <span className="text-sm text-muted">Showing</span>
+        <Select className="w-72" value={picked} onChange={(e) => setParams(e.target.value ? { b: e.target.value } : {})}
+          options={[['', 'All businesses'], ...(entities.data ?? []).map((e) => [e.id, e.legal_name] as const)]} />
+      </div>
+      {picked ? <BusinessReports key={picked} entityId={picked} /> : <PortfolioReports />}
+    </div>
+  )
 }
 
 function BusinessReports({ entityId }: { entityId: string }) {
@@ -132,7 +150,7 @@ function PortfolioReports() {
           empty={list.length === 0 ? 'No businesses yet.' : undefined}>
           {rows.map((r) => (
             <tr key={r.e.id}>
-              <Td><Link className="font-medium hover:text-accent" to={`/b/${r.e.id}/reports`}>{r.e.legal_name}</Link></Td>
+              <Td><Link className="font-medium hover:text-accent" to={`/reports?b=${r.e.id}`}>{r.e.legal_name}</Link></Td>
               {r.loading ? <Td className="text-muted">Loading…</Td> : <>
                 <Td className="tabular text-right">{formatMoney(r.income)}</Td>
                 <Td className="tabular text-right">{formatMoney(r.expense)}</Td>
