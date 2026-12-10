@@ -58,7 +58,7 @@ export function FinancialAccounts() {
         </div>
       )}
       {accounts.isLoading ? <p className="text-muted">Loading…</p> : (
-        <div className="space-y-8">
+        <div className={businessId ? "space-y-8" : "space-y-3"}>
           {shown.map((e) => (
             <BusinessAccounts key={e.id} entity={e} accounts={active.filter((a) => a.entity_id === e.id)} showName={!businessId} {...props} />
           ))}
@@ -94,14 +94,26 @@ function BusinessAccounts({ entity, accounts, showName, ...props }: RowProps & {
     + (entity.debt_status === 'unknown' && debts.length === 0 ? 1 : 0)
     + accounts.filter((a) => props.gapOf(a.id).length > 0).length
 
+  const [open, setOpen] = useState(!showName)
+  const cash = sum(accounts.filter((a) => !isDebt(a.account_type)).map((a) => big(a.current_balance_minor) ?? 0n))
+  const owed = sum(accounts.filter((a) => isDebt(a.account_type)).map((a) => big(a.current_balance_minor) ?? 0n))
+
   return (
-    <section>
+    <section className={showName ? 'rounded-2xl border border-line bg-card' : ''}>
       {showName && (
-        <div className="mb-3 flex items-center gap-3">
-          <h2 className="text-lg font-semibold"><Link className="hover:text-accent" to={`/b/${entity.id}/accounts`}>{entity.legal_name}</Link></h2>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-page rounded-2xl">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden
+            className={`shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}><path d="m9 18 6-6-6-6" /></svg>
+          <span className="flex-1 text-lg font-semibold">{entity.legal_name}</span>
+          <span className="hidden text-sm text-muted sm:inline">{accounts.length} account{accounts.length === 1 ? '' : 's'}</span>
+          <span className="tabular hidden text-sm sm:inline">Cash {formatMoney(cash)}</span>
+          <span className="tabular hidden text-sm sm:inline">{entity.debt_status === 'none' && owed === 0n ? 'No debt' : `Debt ${formatMoney(owed)}`}</span>
           {needs > 0 ? <Badge tone="attention">{needs} to fill in</Badge> : <Badge tone="good">Complete</Badge>}
-        </div>
+        </button>
       )}
+      {open && <div className={showName ? 'border-t border-line p-5' : ''}>
+        {showName && <div className="mb-3 text-right"><Link className="text-sm text-accent" to={`/b/${entity.id}/accounts`}>Open this business</Link></div>}
       <div className="grid gap-4 lg:grid-cols-2">
         {sections.map((s) => {
           const list = accounts.filter((a) => s.types.includes(a.account_type))
@@ -130,6 +142,7 @@ function BusinessAccounts({ entity, accounts, showName, ...props }: RowProps & {
           <ErrorNote error={setDebt.error} />
         </Card>
       </div>
+      </div>}
     </section>
   )
 }
