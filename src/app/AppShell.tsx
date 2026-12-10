@@ -1,4 +1,6 @@
-import { NavLink, Outlet, useParams } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../auth/AuthProvider'
+import { useEntities } from '../modules/entities/api'
 import { businessNav, portfolioNav } from './nav'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -8,13 +10,16 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppShell() {
   const { businessId } = useParams()
+  const navigate = useNavigate()
+  const { signOut, session } = useAuth()
+  const entities = useEntities()
   const items = businessId
     ? businessNav.map((i) => ({ ...i, path: `/b/${businessId}${i.path ? `/${i.path}` : ''}` }))
     : portfolioNav
 
   return (
     <div className="flex min-h-screen">
-      <aside className="w-64 shrink-0 border-r border-line bg-card px-4 py-5">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-card px-4 py-5">
         <div className="mb-6 flex items-center gap-2 px-2">
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           <span className="text-[1.05rem] font-semibold">Command Center</span>
@@ -25,11 +30,13 @@ export function AppShell() {
         <select
           id="switcher"
           className="mb-5 w-full rounded-lg border border-line bg-page px-3 py-2 text-sm"
-          defaultValue=""
-          disabled
-          title="Businesses appear here once the backend is connected"
+          value={businessId ?? ''}
+          onChange={(e) => navigate(e.target.value ? `/b/${e.target.value}` : '/')}
         >
           <option value="">All businesses</option>
+          {(entities.data ?? []).map((e) => (
+            <option key={e.id} value={e.id}>{e.legal_name}</option>
+          ))}
         </select>
         <nav aria-label={businessId ? 'Business' : 'Portfolio'} className="space-y-0.5">
           {items.map((item) => (
@@ -38,6 +45,10 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+        <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
+          <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
+          <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
+        </div>
       </aside>
       <main className="flex-1 px-10 py-8">
         <Outlet />

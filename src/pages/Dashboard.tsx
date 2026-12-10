@@ -1,11 +1,18 @@
-const cards = [
-  { title: 'Businesses', value: '0', note: 'Add your first business to begin' },
-  { title: 'Spent this month', value: '$0.00', note: 'Across all businesses' },
-  { title: 'Upcoming obligations', value: '0', note: 'Next 60 days' },
-  { title: 'Needs review', value: '0', note: 'Transactions and receipts' },
-]
+import { Link } from 'react-router-dom'
+import { useEntities } from '../modules/entities/api'
+import { formationLabel, stageLabel } from '../modules/entities/types'
+import { Badge } from '../ui/kit'
 
 export function Dashboard() {
+  const entities = useEntities()
+  const list = entities.data ?? []
+  const cards = [
+    { title: 'Businesses', value: String(list.length), note: list.length ? 'In your portfolio' : 'Add your first business to begin' },
+    { title: 'Spent this month', value: '$0.00', note: 'Across all businesses' },
+    { title: 'Upcoming obligations', value: '—', note: 'Next 60 days' },
+    { title: 'Needs review', value: '0', note: 'Transactions and receipts' },
+  ]
+
   return (
     <div className="mx-auto max-w-6xl">
       <h1 className="text-2xl font-semibold">Portfolio</h1>
@@ -19,6 +26,23 @@ export function Dashboard() {
           </section>
         ))}
       </div>
+      {list.length > 0 && (
+        <>
+          <h2 className="mt-10 mb-4 text-lg font-semibold">Businesses</h2>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {list.map((e) => (
+              <Link key={e.id} to={`/b/${e.id}`}
+                className="rounded-2xl border border-line bg-card p-5 transition hover:border-accent/40 hover:shadow-sm">
+                <p className="font-semibold">{e.legal_name}</p>
+                <div className="mt-2 flex items-center gap-2 text-sm text-muted">
+                  <Badge tone="accent">{stageLabel(e.stage)}</Badge>
+                  <span>{formationLabel(e.formation_status)}</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }

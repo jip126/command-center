@@ -1,0 +1,67 @@
+import { Link, useParams } from 'react-router-dom'
+import { Badge, Card, PageHeader } from '../../ui/kit'
+import { formatDate, today } from '../../lib/dates'
+import { useEntity, useEntityTypes, useOwnership, useParties, useRegistrations } from './api'
+import { formationLabel, labelOf, registrationKinds, stageLabel } from './types'
+
+export function Overview() {
+  const { businessId = '' } = useParams()
+  const entity = useEntity(businessId)
+  const types = useEntityTypes()
+  const regs = useRegistrations(businessId)
+  const ownership = useOwnership(businessId)
+  const parties = useParties()
+  const e = entity.data
+  if (!e) return <p className="text-muted">Loading…</p>
+
+  const now = today()
+  const upcoming = (regs.data ?? [])
+    .map((r) => ({ r, d: r.due_date ?? r.renewal_date }))
+    .filter((x) => x.d && x.d >= now)
+    .sort((a, b) => a.d!.localeCompare(b.d!))
+    .slice(0, 5)
+  const owners = (ownership.data ?? []).filter((o) => o.effective_from <= now && (!o.effective_to || o.effective_to > now))
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <PageHeader title={e.legal_name} subtitle={<span className="flex items-center gap-2">
+        <Badge tone="accent">{stageLabel(e.stage)}</Badge>
+        <span>{formationLabel(e.formation_status)}</span>
+        {e.entity_type_id && <span>· {types.data?.find((t) => t.id === e.entity_type_id)?.name}</span>}
+        {e.formation_jurisdiction && <span>· {e.formation_jurisdiction}</span>}
+      </span>} />
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card title="Upcoming obligations" actions={<Link className="text-sm text-accent" to="registrations">All registrations</Link>}>
+          {upcoming.length === 0 ? <p className="text-sm text-muted">Nothing due.</p> : (
+            <ul className="divide-y divide-line text-sm">
+              {upcoming.map(({ r, d }) => (
+                <li key={r.id} className="flex justify-between py-2">
+                  <span>{r.jurisdiction} · {r.name || labelOf(registrationKinds, r.kind)}</span>
+                  <span className="tabular text-muted">{formatDate(d)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Owners today" actions={<Link className="text-sm text-accent" to="ownership">Ownership</Link>}>
+          {owners.length === 0 ? <p className="text-sm text-muted">No ownership recorded yet.</p> : (
+            <ul className="divide-y divide-line text-sm">
+              {owners.map((o) => (
+                <li key={o.id} className="flex justify-between py-2">
+                  <span>{parties.data?.find((p) => p.id === o.owner_party_id)?.display_name}</span>
+                  <span className="tabular text-muted">{Number(o.economic_pct)}%</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Spending">
+          <p className="text-sm text-muted">Expenses, budgets and trends arrive with the spending milestone. No revenue yet is normal here.</p>
+        </Card>
+        <Card title="Revenue readiness">
+          <p className="text-sm text-muted">The checklist (bank account, credit card, DUNS, registrations and more) arrives in a later milestone.</p>
+        </Card>
+      </div>
+    </div>
+  )
+}

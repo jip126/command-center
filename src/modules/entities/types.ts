@@ -1,0 +1,75 @@
+export const stages = [
+  ['idea', 'Idea'], ['planning', 'Planning'], ['formation', 'Formation'], ['development', 'Development'],
+  ['pre_launch', 'Pre-launch'], ['launching', 'Launching'], ['revenue_generating', 'Revenue-generating'],
+  ['established', 'Established'], ['suspended', 'Suspended'], ['closed', 'Closed'],
+] as const
+export type Stage = (typeof stages)[number][0]
+export const stageLabel = (s: string) => stages.find(([k]) => k === s)?.[1] ?? s
+
+export const formationStatuses = [
+  ['not_formed', 'Not formed yet'], ['in_formation', 'Formation filed'], ['formed', 'Formed'], ['dissolved', 'Dissolved'],
+] as const
+export type FormationStatus = (typeof formationStatuses)[number][0]
+export const formationLabel = (s: string) => formationStatuses.find(([k]) => k === s)?.[1] ?? s
+
+export type LegalEntity = {
+  id: string
+  legal_name: string
+  dba: string | null
+  description: string | null
+  industry: string | null
+  naics_code: string | null
+  entity_type_id: string | null
+  formation_status: FormationStatus
+  stage: Stage
+  formation_date: string | null
+  formation_jurisdiction: string | null
+  fiscal_year_end_month: number
+  reporting_basis: 'cash' | 'accrual'
+  base_currency: string
+  website: string | null
+  updated_at: string
+}
+
+export type EntityType = { id: string; code: string; name: string }
+
+export const registrationKinds = [
+  ['formation', 'Formation'], ['foreign_qualification', 'Foreign qualification'], ['tax_registration', 'Tax registration'],
+  ['license', 'License'], ['permit', 'Permit'], ['annual_report', 'Annual report'], ['other', 'Other'],
+] as const
+export const registrationStatuses = [
+  ['unknown', 'Unknown'], ['not_started', 'Not started'], ['in_progress', 'In progress'], ['active', 'Active'],
+  ['expired', 'Expired'], ['withdrawn', 'Withdrawn'], ['not_applicable', 'Not applicable'],
+] as const
+export const labelOf = (list: readonly (readonly [string, string])[], k: string) => list.find(([v]) => v === k)?.[1] ?? k
+
+export type Registration = {
+  id: string
+  entity_id: string
+  jurisdiction: string
+  kind: string
+  name: string | null
+  registration_number: string | null
+  status: string
+  registered_on: string | null
+  due_date: string | null
+  renewal_date: string | null
+  fee_minor: number | null
+  notes: string | null
+}
+
+export type Party = { id: string; kind: 'person' | 'entity'; display_name: string }
+
+export type OwnershipInterest = {
+  id: string
+  owner_party_id: string
+  owned_entity_id: string
+  economic_pct: string // numeric comes back as a string: never parsed to float for math
+  voting_pct: string | null
+  interest_class: string
+  effective_from: string
+  effective_to: string | null
+  notes: string | null
+}
+
+export type Identifier = { id: string; entity_id: string; kind: string; jurisdiction: string | null; value: string }
