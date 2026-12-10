@@ -21,12 +21,12 @@ export const acrossNav: NavItem[] = [
 export const businessNav: NavItem[] = [
   { label: 'Overview', path: '' },
   { label: 'Company', path: 'company' },
+  { label: 'Documents', path: 'documents' },
   { label: 'Registrations', path: 'registrations' },
   { label: 'Financial Accounts', path: 'accounts' },
   { label: 'Expenses', path: 'expenses' },
   { label: 'Subscriptions', path: 'subscriptions' },
   { label: 'Products', path: 'products' },
   { label: 'Tasks and Blockers', path: 'blockers' },
-  { label: 'Documents', path: 'documents' },
   { label: 'Reports', path: 'reports' },
 ]
