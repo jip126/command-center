@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
 import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
-import { businessNav, portfolioNav } from './nav'
+import { Badge } from '../ui/kit'
+import { stageLabel } from '../modules/entities/types'
+import { acrossNav, businessNav, portfolioNav } from './nav'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `block rounded-lg px-3 py-2 text-[0.95rem] transition-colors ${
@@ -13,12 +15,9 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppShell() {
   const { businessId } = useParams()
-  const navigate = useNavigate()
   const { signOut, session } = useAuth()
   const entities = useEntities()
-  const items = businessId
-    ? businessNav.map((i) => ({ ...i, path: `/b/${businessId}${i.path ? `/${i.path}` : ''}` }))
-    : portfolioNav
+  const current = entities.data?.find((e) => e.id === businessId)
   const [quick, setQuick] = useState(false)
 
   // "N" opens quick expense from anywhere, unless the user is typing or a dialog is open.
@@ -43,25 +42,23 @@ export function AppShell() {
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           <span className="text-[1.05rem] font-semibold">Command Center</span>
         </div>
-        <label className="mb-1 block px-2 text-xs font-medium uppercase tracking-wide text-muted" htmlFor="switcher">
-          Viewing
-        </label>
-        <select
-          id="switcher"
-          className="mb-5 w-full rounded-lg border border-line bg-page px-3 py-2 text-sm"
-          value={businessId ?? ''}
-          onChange={(e) => navigate(e.target.value ? `/b/${e.target.value}` : '/')}
-        >
-          <option value="">All businesses</option>
-          {(entities.data ?? []).map((e) => (
-            <option key={e.id} value={e.id}>{e.legal_name}</option>
+        <nav aria-label="Main" className="space-y-0.5">
+          {portfolioNav.map((item) => (
+            <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
-        </select>
-        <nav aria-label={businessId ? 'Business' : 'Portfolio'} className="space-y-0.5">
-          {items.map((item) => (
-            <NavLink key={item.path} to={item.path} end className={linkClass}>
-              {item.label}
-            </NavLink>
+          <div className="ml-3 space-y-0.5 border-l border-line pl-2">
+            {(entities.data ?? []).map((e) => (
+              <NavLink key={e.id} to={`/b/${e.id}`}
+                className={({ isActive }) => `block truncate rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                  isActive || e.id === businessId ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-stone-100 hover:text-ink'}`}>
+                {e.legal_name}
+              </NavLink>
+            ))}
+            <Link to="/businesses?new=1" className="block rounded-lg px-3 py-1.5 text-sm text-accent hover:bg-stone-100">+ Add business</Link>
+          </div>
+          <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">Across all businesses</p>
+          {acrossNav.map((item) => (
+            <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
         </nav>
         <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
@@ -71,7 +68,24 @@ export function AppShell() {
       </aside>
       <main className="relative flex-1 px-10 py-8">
         <div className="absolute right-8 top-6"><NotificationBell /></div>
-        <Outlet />
+        {businessId ? (
+          <div className="mx-auto max-w-6xl">
+            <div className="mb-1 flex items-center gap-3 pr-12">
+              <h1 className="text-2xl font-semibold">{current?.legal_name ?? ''}</h1>
+              {current && <Badge tone="accent">{stageLabel(current.stage)}</Badge>}
+            </div>
+            <nav aria-label="Business sections" className="-mx-1 mb-8 flex gap-1 overflow-x-auto border-b border-line">
+              {businessNav.map((i) => (
+                <NavLink key={i.path} to={`/b/${businessId}${i.path ? `/${i.path}` : ''}`} end
+                  className={({ isActive }) => `whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors ${
+                    isActive ? 'border-accent font-medium text-accent' : 'border-transparent text-muted hover:text-ink'}`}>
+                  {i.label}
+                </NavLink>
+              ))}
+            </nav>
+            <Outlet />
+          </div>
+        ) : <Outlet />}
       </main>
       {quick && <QuickExpense defaultEntity={businessId} onClose={() => setQuick(false)} />}
     </div>

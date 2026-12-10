@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, PageHeader, Table, Td } from '../../ui/kit'
 import { useEntities, useEntityTypes } from './api'
 import { NewBusinessDialog } from './NewBusiness'
@@ -8,7 +8,9 @@ import { formationLabel, stageLabel } from './types'
 export function Businesses() {
   const entities = useEntities()
   const types = useEntityTypes()
-  const [adding, setAdding] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const [addingState, setAdding] = useState(false)
+  const adding = addingState || params.get('new') === '1'
   const typeName = (id: string | null) => types.data?.find((t) => t.id === id)?.name ?? '—'
   const list = entities.data ?? []
 
@@ -30,7 +32,7 @@ export function Businesses() {
           ))}
         </Table>
       </Card>
-      <NewBusinessDialog open={adding} onClose={() => setAdding(false)} />
+      <NewBusinessDialog open={adding} onClose={() => { setAdding(false); if (params.has('new')) setParams({}) }} />
     </div>
   )
 }

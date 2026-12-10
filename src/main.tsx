@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import './index.css'
 import { AppShell } from './app/AppShell'
-import { businessNav, portfolioNav } from './app/nav'
+import { acrossNav, businessNav } from './app/nav'
 import { AuthProvider } from './auth/AuthProvider'
 import { Gate } from './auth/Gate'
 import { Businesses } from './modules/entities/Businesses'
@@ -41,7 +41,6 @@ const portfolioScreens: Record<string, React.ReactNode> = {
   '/accounts': <FinancialAccounts />,
   '/subscriptions': <Subscriptions />,
   '/blockers': <Tasks />,
-  '/documents': <Documents />,
   '/reports': <Reports />,
   '/cpa-export': <CpaExport />,
 }
@@ -56,7 +55,7 @@ createRoot(document.getElementById('root')!).render(
               <Route element={<AppShell />}>
                 <Route index element={<Dashboard />} />
                 <Route path="businesses" element={<Businesses />} />
-                {portfolioNav.slice(2).map((i) => (
+                {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}
               </Route>

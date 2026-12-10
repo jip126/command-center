@@ -1,12 +1,12 @@
 import { Link, useParams } from 'react-router-dom'
-import { Badge, Card, PageHeader } from '../../ui/kit'
+import { Card } from '../../ui/kit'
 import { formatDate, today } from '../../lib/dates'
 import { formatMoney } from '../../lib/money'
 import { useExpenses } from '../spending/api'
 import { progress, useTasks } from '../tasks/api'
 import { ProgressBar } from '../tasks/Tasks'
 import { useEntity, useEntityTypes, useOwnership, useParties, useRegistrations } from './api'
-import { formationLabel, labelOf, registrationKinds, stageLabel } from './types'
+import { formationLabel, labelOf, registrationKinds } from './types'
 
 export function Overview() {
   const { businessId = '' } = useParams()
@@ -33,13 +33,12 @@ export function Overview() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title={e.legal_name} subtitle={<span className="flex items-center gap-2">
-        <Badge tone="accent">{stageLabel(e.stage)}</Badge>
+      <p className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">
         <span>{formationLabel(e.formation_status)}</span>
         {e.entity_type_id && <span>· {types.data?.find((t) => t.id === e.entity_type_id)?.name}</span>}
         {e.formation_jurisdiction && <span>· {e.formation_jurisdiction}</span>}
         {ownerText && <span>· Owned by {ownerText}</span>}
-      </span>} />
+      </p>
       <div className="grid gap-6 md:grid-cols-2">
         <Card title="Upcoming obligations" actions={<Link className="text-sm text-accent" to="registrations">All registrations</Link>}>
           {upcoming.length === 0 ? <p className="text-sm text-muted">Nothing due.</p> : (
