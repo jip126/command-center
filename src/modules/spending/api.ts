@@ -292,3 +292,44 @@ export async function resolvePayFrom(value: string, accounts: FinancialAccount[]
   }).select('id').single())
   return row.id
 }
+
+export type MileageRate = { year: number; rate_tenth_cents: number; source: string | null }
+export type Trip = {
+  id: string; entity_id: string; trip_date: string; origin: string | null; destination: string | null; purpose: string
+  miles_tenths: number; round_trip: boolean; rate_tenth_cents: number; amount_minor: number; gas_minor: number | null; expense_status: string
+}
+export const useMileageRates = () =>
+  useQuery({ queryKey: ['mileage_rates'], queryFn: () => unwrap<MileageRate[]>(db().from('mileage_rates').select('year, rate_tenth_cents, source').order('year', { ascending: false })) })
+export function useSaveMileageRate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { year: number; rate_tenth_cents: number }) => unwrap(db().from('mileage_rates').upsert({ ...v, source: 'Set in Settings' })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mileage_rates'] }),
+  })
+}
+export const useTrips = (entityId: string) =>
+  useQuery({ queryKey: ['expenses', 'trips', entityId], queryFn: () => unwrap<Trip[]>(db().from('vehicle_trip_log').select('*').eq('entity_id', entityId).order('trip_date', { ascending: false })) })
+export function useRecordTrip() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { entity: string; date: string; milesTenths: number; purpose: string; origin: string; destination: string; roundTrip: boolean
+      odometerStart: number | null; odometerEnd: number | null; gasMinor: bigint | null; ownerTreatment: string }) =>
+      unwrap<string>(db().rpc('record_vehicle_trip', {
+        p_entity: v.entity, p_date: v.date, p_miles_tenths: v.milesTenths, p_purpose: v.purpose, p_origin: v.origin || null,
+        p_destination: v.destination || null, p_round_trip: v.roundTrip, p_odometer_start: v.odometerStart, p_odometer_end: v.odometerEnd,
+        p_gas_minor: v.gasMinor === null ? null : v.gasMinor.toString(), p_owner_treatment: v.ownerTreatment,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+/** "42.3" -> 423 tenths of a mile; null if not a valid distance. */
+export function parseMiles(s: string): number | null {
+  const m = s.trim().replace(/,/g, '').match(/^(\d{1,6})(?:\.(\d))?\d*$/)
+  if (!m) return null
+  const t = Number(m[1]) * 10 + Number(m[2] ?? 0)
+  return t > 0 ? t : null
+}
+/** Same rounding as the database: miles (tenths) x rate (tenths of a cent), half up to cents. */
+export const mileageAmount = (milesTenths: number, rateTenthCents: number) => (BigInt(milesTenths) * BigInt(rateTenthCents) + 50n) / 100n
+export const rateLabel = (r: number) => `${Math.floor(r / 10)}${r % 10 ? `.${r % 10}` : ''} cents`

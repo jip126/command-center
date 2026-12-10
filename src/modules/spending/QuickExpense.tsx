@@ -9,6 +9,7 @@ import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useF
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
+import { TripForm } from './VehicleTrip'
 import type { ReceiptGuess } from './receipt'
 
 const LAST = 'cc.quickExpense.last'
@@ -20,6 +21,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   const last = JSON.parse(localStorage.getItem(LAST) ?? '{}') as { account?: string; entity?: string }
   const [f, setF] = useState({ date: today(), amount: '', description: '', account: last.account ?? '' })
   const [v, setV] = useState<ExpenseFieldValues>({ entity: defaultEntity ?? last.entity ?? '', expenseAccount: '', product: '', vendor: '', ownerTreatment: '' })
+  const [mode, setMode] = useState<'expense' | 'trip'>('expense')
   const [amountError, setAmountError] = useState('')
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
@@ -111,7 +113,14 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   }
 
   return (
-    <Dialog open title="Add an expense" onClose={onClose}>
+    <Dialog open title={mode === 'trip' ? 'Log a vehicle trip' : 'Add an expense'} onClose={onClose}>
+      <div className="mb-4 flex w-fit gap-1 rounded-xl bg-stone-100 p-1 text-sm">
+        {([['expense', 'Expense'], ['trip', 'Personal vehicle trip']] as const).map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setMode(k)}
+            className={`rounded-lg px-4 py-1.5 ${mode === k ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{label}</button>
+        ))}
+      </div>
+      {mode === 'trip' ? <TripForm defaultEntity={defaultEntity ?? (last.entity !== SHARED ? last.entity : undefined)} onDone={onClose} onCancel={onClose} /> :
       <form onSubmit={submit} className="space-y-4">
         <ReceiptPicker file={receipt} onFile={setReceipt} onGuess={(g: ReceiptGuess) => {
           setF((x) => ({ ...x, amount: g.total ?? x.amount, date: g.date ?? x.date, description: x.description || g.vendor }))
@@ -180,7 +189,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
           <Button type="button" variant="secondary" onClick={onClose}>{receiptError != null ? 'Close' : 'Cancel'}</Button>
           <Button type="submit" disabled={save.isPending || sharedSaving || !!shareProblem || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{save.isPending ? 'Saving…' : 'Save expense'}</Button>
         </div>
-      </form>
+      </form>}
     </Dialog>
   )
 }
