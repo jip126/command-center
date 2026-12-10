@@ -60,13 +60,12 @@ export function AppShell() {
           {acrossNav.map((item) => (
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
+          <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">App</p>
+          <NavLink to="/settings" className={linkClass}>Settings and backups</NavLink>
         </nav>
         <div className="mt-auto border-t border-line px-2 pt-4 text-sm">
           <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
-          <div className="mt-1 flex gap-4">
-            <Link to="/settings" className="text-muted hover:text-ink">Settings</Link>
-            <button className="text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
-          </div>
+          <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
         </div>
       </aside>
       <main className="relative flex-1 px-10 py-8">
