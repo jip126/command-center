@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: '17 9 * * 1,4'
   workflow_dispatch:
+  # Trial runs while the job changes on dev. The schedule and the "Run workflow"
+  # button only work once this file is on main.
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/backup.yml', 'scripts/backup-storage.mjs']
 
 concurrency:
   group: backup
