@@ -17,6 +17,8 @@ import { Products } from './modules/spending/Products'
 import { Subscriptions } from './modules/spending/Subscriptions'
 import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
+import { CpaExport } from './modules/reports/CpaExport'
+import { Reports } from './modules/reports/Reports'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
 
@@ -31,6 +33,7 @@ const businessScreens: Record<string, React.ReactNode> = {
   products: <Products />,
   documents: <Documents />,
   blockers: <Tasks />,
+  reports: <Reports />,
 }
 
 const portfolioScreens: Record<string, React.ReactNode> = {
@@ -39,6 +42,8 @@ const portfolioScreens: Record<string, React.ReactNode> = {
   '/subscriptions': <Subscriptions />,
   '/blockers': <Tasks />,
   '/documents': <Documents />,
+  '/reports': <Reports />,
+  '/cpa-export': <CpaExport />,
 }
 
 createRoot(document.getElementById('root')!).render(

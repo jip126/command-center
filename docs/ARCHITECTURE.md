@@ -44,8 +44,19 @@ Each layer points to the one below it, so nothing is counted twice.
 | M3 Live backend and app shell | Done |
 | M4 Spending, imports, allocations, subscriptions | Done |
 | M5 Documents, readiness checklist, notifications | Done |
-| M6 Reports and CPA export | Planned |
+| M6 Reports and CPA export | Done |
 | M7 Backups and restore | Planned |
+
+## Reports and CPA export (M6)
+
+Reports are pure functions over `account_activity()` (opening, period and
+closing balances per account, amounts as text so the browser reads them into
+BigInt). One table model renders to screen, CSV (formula-safe), Excel (a small
+built-in .xlsx writer; ExcelJS was dropped because its dependencies carry known
+vulnerabilities) and PDF (pdfmake with the built-in Helvetica font, loaded only
+on demand). The CPA package is a ZIP built in the browser with fflate; the EIN
+is only read from the database when the user ticks it, and every export is
+logged in `cpa_exports`.
 
 ## Documents (M5)
 

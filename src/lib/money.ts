@@ -71,3 +71,10 @@ export const allocateEqually = (total: Cents, parts: number): Cents[] =>
   allocate(total, Array.from({ length: parts }, () => 1n))
 
 export const sum = (values: Cents[]): Cents => values.reduce((a, b) => a + b, 0n)
+
+/** Plain decimal text for exports, e.g. -123456n -> "-1234.56". */
+export function toDecimal(cents: Cents): string {
+  const negative = cents < 0n
+  const abs = negative ? -cents : cents
+  return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`
+}
