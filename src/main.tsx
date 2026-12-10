@@ -39,7 +39,6 @@ const portfolioScreens: Record<string, React.ReactNode> = {
   '/expenses': <Expenses />,
   '/accounts': <FinancialAccounts />,
   '/subscriptions': <Subscriptions />,
-  '/blockers': <Tasks />,
   '/reports': <Reports />,
   '/cpa-export': <CpaExport />,
 }
@@ -55,6 +54,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route index element={<Dashboard />} />
                 <Route path="businesses" element={<Businesses />} />
                 <Route path="settings" element={<Settings />} />
+                <Route path="blockers" element={<Navigate to="/" replace />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}
