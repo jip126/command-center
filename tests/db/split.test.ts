@@ -62,3 +62,17 @@ test('the regular single expense still works and blocks double posting', async (
     await expect(q(`select post_expense($1, $2, ${acct('7200', alpha)})`, [t, alpha])).rejects.toThrow(/already posted/)
   })
 })
+
+test('a shared expense paid personally splits across businesses, each recording its share as owed to the owner', async () => {
+  await as(db, owner, async (q) => {
+    const card = (await q(`insert into financial_accounts (ownership, nickname, account_type) values ('personal', 'My card', 'credit_card') returning id`)).rows[0].id
+    const lines = [
+      { entity: alpha, expense_account: (await q(`select id from accounts where entity_id = $1 and code = '7100'`, [alpha])).rows[0].id, amount_minor: '1667' },
+      { entity: beta, expense_account: (await q(`select id from accounts where entity_id = $1 and code = '7100'`, [beta])).rows[0].id, amount_minor: '1666' },
+    ]
+    const ids = (await q(`select record_split_expense($1, '2026-12-09', 'Software for all', $2::jsonb, 'Vendor', 'due_to_owner') as ids`, [card, JSON.stringify(lines)])).rows[0].ids
+    expect(ids).toHaveLength(2)
+    const reg = (await q(`select entity_id, amount_minor::int as a, paid_by from expense_register where memo = 'Software for all' or vendor = 'Vendor' order by a desc`)).rows
+    expect(reg.map((r) => [r.entity_id === alpha ? 'alpha' : 'beta', r.a, r.paid_by])).toEqual([['alpha', 1667, 'owner_personal'], ['beta', 1666, 'owner_personal']])
+  })
+})

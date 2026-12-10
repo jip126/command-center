@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { parseMoney } from '../../lib/money'
+import { allocate, formatMoney, parseMoney, sum, toDecimal } from '../../lib/money'
+import { db, unwrap } from '../../lib/supabase'
+import { useQueryClient } from '@tanstack/react-query'
 import { today } from '../../lib/dates'
 import { Button, Dialog, ErrorNote, Field, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { useFinancialAccounts, useManualExpense } from './api'
-import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
+import { useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
+import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
 import type { ReceiptGuess } from './receipt'
@@ -21,6 +23,27 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   const [amountError, setAmountError] = useState('')
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
+  const ledger = useLedgerAccounts()
+  const qc = useQueryClient()
+  const [sharedSaving, setSharedSaving] = useState(false)
+  const [sharedError, setSharedError] = useState<unknown>(null)
+  // Shared expense: which businesses share it, and (optionally) custom amounts.
+  const sharers = (entities.data ?? []).filter((e) => e.stage !== 'closed' && e.stage !== 'closing')
+  const [left, setLeft] = useState<Set<string>>(new Set())
+  const [custom, setCustom] = useState<Record<string, string> | null>(null)
+  const shared = v.entity === SHARED
+  const included = sharers.filter((e) => !left.has(e.id))
+  const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
+  const equal = total ? allocate(total, included.map(() => 1n)) : included.map(() => 0n)
+  const shareOf = (id: string, i: number) => {
+    if (!custom) return equal[i] ?? 0n
+    try { return parseMoney(custom[id] ?? '0') } catch { return -1n }
+  }
+  const shares = included.map((e, i) => shareOf(e.id, i))
+  const shareTotal = sum(shares.filter((x) => x >= 0n))
+  const shareProblem = !shared ? '' : included.length === 0 ? 'Pick at least one business to share it.'
+    : shares.some((x) => x < 0n) ? 'Check the amounts.'
+    : total && shareTotal !== total ? `The shares add up to ${formatMoney(shareTotal)}, not ${formatMoney(total)}.` : ''
   const payer = accounts.data?.find((a) => a.id === f.account)
   const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
 
@@ -33,6 +56,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
     } catch {
       return setAmountError('Enter the amount spent, like 19.99')
     }
+    if (shared) return submitShared(cents)
     const detailId = await save.mutateAsync({
       account: f.account, date: f.date, amountMinor: cents, description: f.description.trim() || v.vendor.trim(),
       entity: v.entity, expenseAccount: v.expenseAccount, product: v.product || null, vendor: v.vendor.trim() || null,
@@ -48,6 +72,37 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
       }
     }
     onClose()
+  }
+
+  async function submitShared(cents: bigint) {
+    if (shareProblem) return
+    setSharedSaving(true); setSharedError(null)
+    try {
+      const amounts = included.map((e, i) => (custom ? shareOf(e.id, i) : allocate(cents, included.map(() => 1n))[i]))
+      const lines = included.map((e, i) => {
+        const acct = ledger.data?.find((a) => a.entity_id === e.id && a.code === v.expenseAccount)
+        if (!acct) throw new Error(`${e.legal_name} has no category with code ${v.expenseAccount}.`)
+        return { entity: e.id, expense_account: acct.id, amount_minor: amounts[i].toString() }
+      }).filter((l) => l.amount_minor !== '0')
+      const description = f.description.trim() || v.vendor.trim() || 'Shared expense'
+      const owner = payer?.ownership === 'personal' ? (v.ownerTreatment || null) : null
+      const ids = lines.length === 1
+        ? [await unwrap<string>(db().rpc('record_manual_expense', {
+            p_account: f.account, p_date: f.date, p_amount_minor: lines[0].amount_minor, p_description: description,
+            p_entity: lines[0].entity, p_expense_account: lines[0].expense_account, p_product: null, p_vendor: v.vendor.trim() || null,
+            p_owner_treatment: owner, p_tax_label: null, p_notes: null, p_is_recurring: false }))]
+        : await unwrap<string[]>(db().rpc('record_split_expense', {
+            p_account: f.account, p_date: f.date, p_description: description, p_lines: lines,
+            p_vendor: v.vendor.trim() || null, p_owner_treatment: owner }))
+      localStorage.setItem(LAST, JSON.stringify({ account: f.account, entity: SHARED }))
+      for (const k of ['transactions', 'expenses', 'financial_accounts', 'tasks']) void qc.invalidateQueries({ queryKey: [k] })
+      if (receipt) {
+        try {
+          for (const [i, l] of lines.entries()) await saveReceipt(l.entity, ids[i], receipt, `Receipt: ${v.vendor.trim() || description}`, f.date)
+        } catch (err) { setSharedSaving(false); return setReceiptError(err) }
+      }
+      onClose()
+    } catch (err) { setSharedError(err) } finally { setSharedSaving(false) }
   }
 
   return (
@@ -68,14 +123,41 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
           </Field>
         </div>
         {amountError && <p className="text-sm text-problem">{amountError}</p>}
-        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={payer?.ownership === 'personal'} />
+        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={payer?.ownership === 'personal'} allowShared={sharers.length > 1} />
+        {shared && (
+          <div className="rounded-xl border border-line px-4 py-3">
+            <div className="mb-2 flex items-center justify-between text-sm">
+              <span className="font-medium">Split between</span>
+              <button type="button" className="text-accent" onClick={() => setCustom(custom ? null
+                : Object.fromEntries(included.map((e, i) => [e.id, toDecimal(equal[i] ?? 0n)])))}>{custom ? 'Split equally' : 'Custom amounts'}</button>
+            </div>
+            <ul className="space-y-1.5 text-sm">
+              {sharers.map((e) => {
+                const i = included.findIndex((x) => x.id === e.id)
+                return (
+                  <li key={e.id} className="flex items-center gap-3">
+                    <input type="checkbox" checked={i >= 0} onChange={() => {
+                      const n = new Set(left); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); setLeft(n)
+                    }} />
+                    <span className="flex-1">{e.legal_name}</span>
+                    {i >= 0 && (custom
+                      ? <Input className="w-28 text-right" inputMode="decimal" value={custom[e.id] ?? ''} onChange={(ev) => setCustom({ ...custom, [e.id]: ev.target.value })} />
+                      : <span className="tabular w-28 text-right text-muted">{formatMoney(equal[i] ?? 0n)}</span>)}
+                  </li>
+                )
+              })}
+            </ul>
+            {shareProblem && <p className="mt-2 text-sm text-problem">{shareProblem}</p>}
+            {payer?.entity_id && <p className="mt-2 text-xs text-muted">{name(payer.entity_id)} pays; the other businesses' shares are recorded as owed to it.</p>}
+          </div>
+        )}
         <Field label="Description (optional)"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-        {payer && payer.entity_id && v.entity && payer.entity_id !== v.entity && (
+        {payer && payer.entity_id && v.entity && !shared && payer.entity_id !== v.entity && (
           <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
             {name(payer.entity_id)} is paying for {name(v.entity)}. Both ledgers will record the amount owed between them.
           </p>
         )}
-        <ErrorNote error={save.error} />
+        <ErrorNote error={save.error ?? sharedError} />
         {receiptError != null && (
           <div className="rounded-lg bg-attention-soft px-3 py-2 text-sm">
             The expense was saved, but the receipt could not be stored. You can add it from the expense list. <ErrorNote error={receiptError} />
@@ -83,7 +165,7 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>{receiptError != null ? 'Close' : 'Cancel'}</Button>
-          <Button type="submit" disabled={save.isPending || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{save.isPending ? 'Saving…' : 'Save expense'}</Button>
+          <Button type="submit" disabled={save.isPending || sharedSaving || !!shareProblem || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{save.isPending ? 'Saving…' : 'Save expense'}</Button>
         </div>
       </form>
     </Dialog>
