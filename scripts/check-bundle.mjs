@@ -10,7 +10,8 @@ const patterns = [
   [/access-(sandbox|production)-[0-9a-f-]{20,}/, 'Plaid access token'],
   [/PLAID_SECRET/, 'Plaid secret name'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'Private key'],
-  [/AGE-SECRET-KEY-1/, 'age private key'],
+  // An actual key (the library itself contains the bare prefix).
+  [/AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}/, 'age private key'],
 ]
 
 const files = []

@@ -18,6 +18,7 @@ import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
 import { Reports } from './modules/reports/Reports'
+import { Settings } from './modules/settings/Settings'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
 
@@ -53,6 +54,7 @@ createRoot(document.getElementById('root')!).render(
               <Route element={<AppShell />}>
                 <Route index element={<Dashboard />} />
                 <Route path="businesses" element={<Businesses />} />
+                <Route path="settings" element={<Settings />} />
                 {acrossNav.map((i) => (
                   <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}

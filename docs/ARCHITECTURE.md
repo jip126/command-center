@@ -45,7 +45,7 @@ Each layer points to the one below it, so nothing is counted twice.
 | M4 Spending, imports, allocations, subscriptions | Done |
 | M5 Documents, readiness checklist, notifications | Done |
 | M6 Reports and CPA export | Done |
-| M7 Backups and restore | Planned |
+| M7 Backups and restore | Done (needs the backups repository and key) |
 
 ## Reports and CPA export (M6)
 
@@ -80,3 +80,19 @@ business bank account, business credit card, payment processor account,
 developer and store accounts (Apple, Google), required licenses and permits,
 insurance, and state tax registrations. A DUNS number is stored as an
 entity identifier alongside the EIN.
+
+## Backups (M7)
+
+Supabase Free has no automatic backups, so `.github/workflows/backup.yml` runs
+twice a week (Monday and Thursday, 09:17 UTC) and on demand. It dumps roles,
+schema and data with the Supabase CLI, downloads the `documents` bucket when
+the `SUPABASE_SERVICE_KEY` secret is set, restores the dump into a fresh local
+Supabase database and compares `backup_row_counts()`, then encrypts the tarball
+with `age` to the owner's public key from `backup_settings` and commits it to the
+private `command-center-backups` repository (deploy key in `BACKUP_DEPLOY_KEY`).
+Each run writes a row to `backup_runs`; the bell warns when no backup has been
+saved for 8 days. The run also keeps the free project from pausing.
+
+The key pair is generated in the browser (Settings, Backup key) with the
+`age-encryption` library; only the public key is stored. Settings can also open
+a backup file in the browser to prove the key works. See `docs/RESTORE.md`.

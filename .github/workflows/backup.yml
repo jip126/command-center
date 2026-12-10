@@ -1,0 +1,141 @@
+name: Backup
+
+# Twice a week: dumps the database and document files, proves the dump restores
+# into a fresh local Supabase database, encrypts everything to the owner's age
+# public key (set in the app under Settings) and commits it to the private
+# command-center-backups repository. The regular database activity also keeps
+# the free Supabase project from pausing.
+on:
+  schedule:
+    - cron: '17 9 * * 1,4'
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}
+      SUPABASE_URL: https://bmpjvksplpxjojjbharh.supabase.co
+      BACKUP_REPO: jip126/command-center-backups
+      SUPABASE_YES: '1'
+      DO_NOT_TRACK: '1'
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the database secret
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "::error::SUPABASE_DB_URL is not set"; exit 1; fi
+          echo "STARTED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+          echo "STAMP=$(date -u +%Y-%m-%d_%H%M)" >> "$GITHUB_ENV"
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age postgresql-client > /dev/null
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Read the owner's backup key
+        run: |
+          r=$(psql "$SUPABASE_DB_URL" -At -c "select age_recipient from public.backup_settings limit 1" || true)
+          echo "RECIPIENT=$r" >> "$GITHUB_ENV"
+          if [ -z "$r" ]; then echo "::warning::No backup key yet. Create one in the app under Settings, Backups."; fi
+      - name: Dump the database
+        run: |
+          mkdir -p out/storage
+          npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" --role-only -f out/roles.sql
+          npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" -f out/schema.sql
+          npx --yes supabase@3.6.0 db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy -f out/data.sql
+          psql "$SUPABASE_DB_URL" -At -c "select public.backup_row_counts()" > out/row_counts.json
+          cat out/row_counts.json
+      - name: Download document files
+        run: |
+          if [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::warning::SUPABASE_SERVICE_KEY is not set, so document files are not in this backup."
+            echo "STORAGE_FILES=" >> "$GITHUB_ENV"
+          else
+            node scripts/backup-storage.mjs out/storage
+            echo "STORAGE_FILES=$(node -p "require('./out/storage_manifest.json').files")" >> "$GITHUB_ENV"
+          fi
+      - name: Restore test into a fresh local Supabase database
+        id: restore
+        # A failed restore test still saves the backup, but the run is marked failed.
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p /tmp/rt && cd /tmp/rt
+          npx --yes supabase@3.6.0 init > /dev/null
+          npx --yes supabase@3.6.0 db start
+          LOCAL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$LOCAL" --single-transaction -v ON_ERROR_STOP=1 -q \
+            -f "$GITHUB_WORKSPACE/out/roles.sql" -f "$GITHUB_WORKSPACE/out/schema.sql" \
+            -c 'SET session_replication_role = replica' -f "$GITHUB_WORKSPACE/out/data.sql" > /dev/null
+          psql "$LOCAL" -At -c "select public.backup_row_counts()" > /tmp/restored_counts.json
+          node -e "
+            const a = JSON.parse(require('fs').readFileSync('$GITHUB_WORKSPACE/out/row_counts.json', 'utf8'))
+            const b = JSON.parse(require('fs').readFileSync('/tmp/restored_counts.json', 'utf8'))
+            const bad = Object.keys(a).filter((k) => a[k] !== b[k])
+            if (bad.length) { console.error('Row counts differ after restore:', bad.join(', ')); process.exit(1) }
+            console.log('Restore test passed:', JSON.stringify(b))"
+      - name: Encrypt
+        if: env.RECIPIENT != ''
+        run: |
+          FILE="command-center_${STAMP}.tar.gz.age"
+          tar -czf backup.tar.gz -C out .
+          age -r "$RECIPIENT" -o "$FILE" backup.tar.gz
+          rm backup.tar.gz
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          echo "SIZE=$(stat -c %s "$FILE")" >> "$GITHUB_ENV"
+          echo "SHA=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: Store in the backup repository
+        if: env.RECIPIENT != '' && env.BACKUP_DEPLOY_KEY != ''
+        run: |
+          mkdir -p ~/.ssh && echo "$BACKUP_DEPLOY_KEY" > ~/.ssh/backup_key && chmod 600 ~/.ssh/backup_key
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/backup_key -o StrictHostKeyChecking=accept-new"
+          git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/backups
+          mkdir -p "/tmp/backups/$(date -u +%Y)"
+          cp "$FILE" "/tmp/backups/$(date -u +%Y)/"
+          cd /tmp/backups
+          if [ ! -f README.md ]; then
+            printf '# Command center backups\n\nEncrypted with age to the owner'"'"'s key. See RESTORE.md in the command-center repository.\n' > README.md
+          fi
+          git add -A
+          git -c user.name="Backup bot" -c user.email="noreply@github.com" commit -qm "Backup ${STAMP}"
+          git push -q
+      - name: Keep a copy as a workflow artifact
+        if: env.FILE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 30
+      - name: Record the result
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_DEPLOY_KEY" ] && [ "${{ steps.restore.outcome }}" = "success" ]; then STATUS=ok; MSG=""
+          elif [ "${{ job.status }}" = "success" ] && [ -n "$RECIPIENT" ] && [ -n "$BACKUP_DEPLOY_KEY" ]; then STATUS=failed; MSG="Backup was saved, but the restore test failed. Open the run for details."
+          elif [ -z "$RECIPIENT" ]; then STATUS=failed; MSG="No backup key yet: create one in Settings, Backups."
+          elif [ -z "$BACKUP_DEPLOY_KEY" ]; then STATUS=failed; MSG="Backup repository is not connected yet."
+          else STATUS=failed; MSG="A step failed. Open the run for details."; fi
+          RT=$([ "${{ steps.restore.outcome }}" = "success" ] && echo passed || ([ "${{ steps.restore.outcome }}" = "failure" ] && echo failed || echo skipped))
+          COUNTS=$(cat out/row_counts.json 2>/dev/null || echo null)
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -q \
+            -v started="$STARTED_AT" -v status="$STATUS" -v file="${FILE:-}" -v size="${SIZE:-}" -v sha="${SHA:-}" \
+            -v counts="$COUNTS" -v files="${STORAGE_FILES:-}" -v rt="$RT" -v msg="$MSG" -v url="$RUN_URL" <<'SQL'
+          insert into public.backup_runs (started_at, status, file_name, size_bytes, sha256, row_counts, storage_files, restore_test, message, run_url)
+          values (:'started'::timestamptz, :'status', nullif(:'file', ''), nullif(:'size', '')::bigint, nullif(:'sha', ''),
+                  nullif(:'counts', 'null')::jsonb, nullif(:'files', '')::int, :'rt', nullif(:'msg', ''), :'url');
+          SQL
+          # Touch the public API too, so the project counts as active.
+          curl -fsS -o /dev/null "$SUPABASE_URL/auth/v1/health" -H "apikey: $(grep -oP 'VITE_SUPABASE_ANON_KEY = "\K[^"]+' netlify.toml)" || true
