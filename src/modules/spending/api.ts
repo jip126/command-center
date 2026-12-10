@@ -12,8 +12,14 @@ export type FinancialAccount = {
   id: string; entity_id: string | null; ownership: 'business' | 'personal'; institution: string | null; nickname: string
   account_type: string; mask: string | null; currency: string; ledger_account_id: string | null
   current_balance_minor: number | null; balance_as_of: string | null; connection_status: string
-  csv_mapping: CsvMapping | null; is_active: boolean
+  csv_mapping: CsvMapping | null; is_active: boolean; notes: string | null
+  credit_limit_minor: number | null; original_amount_minor: number | null; interest_rate_bps: number | null
+  minimum_payment_minor: number | null; payment_due_day: number | null; maturity_date: string | null
+  lender_contact: string | null; closed_on: string | null
 }
+
+export const debtTypes = ['credit_card', 'line_of_credit', 'loan']
+export const isDebt = (t: string) => debtTypes.includes(t)
 export type Txn = {
   id: string; financial_account_id: string; entity_id: string | null; source: string; transaction_date: string
   amount_minor: number; description: string; payee: string | null; status: string; review_status: string; kind: string | null
@@ -33,12 +39,12 @@ export type Subscription = {
 }
 
 export const accountTypes = [
-  ['checking', 'Checking'], ['savings', 'Savings'], ['credit_card', 'Credit card'], ['loan', 'Loan'],
+  ['checking', 'Checking'], ['savings', 'Savings'], ['credit_card', 'Credit card'], ['line_of_credit', 'Line of credit'], ['loan', 'Loan'],
   ['cash', 'Cash'], ['payment_processor', 'Payment processor'], ['other', 'Other'],
 ] as const
 
 const invalidateSpending = (qc: ReturnType<typeof useQueryClient>) => {
-  for (const k of ['transactions', 'expenses', 'financial_accounts', 'subscriptions', 'allocations']) {
+  for (const k of ['transactions', 'expenses', 'financial_accounts', 'subscriptions', 'allocations', 'entities', 'entity', 'tasks']) {
     void qc.invalidateQueries({ queryKey: [k] })
   }
 }
@@ -57,6 +63,23 @@ export function useSaveFinancialAccount() {
         ? unwrap(db().from('financial_accounts').update(v).eq('id', v.id))
         : unwrap(db().from('financial_accounts').insert(v)),
     onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export const useAccountGaps = () =>
+  useQuery({
+    queryKey: ['financial_accounts', 'gaps'],
+    queryFn: () => unwrap<{ id: string; entity_id: string | null; missing: string[] }[]>(db().from('financial_account_gaps').select('id, entity_id, missing')),
+  })
+
+export function useSetDebtStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { entity: string; status: 'unknown' | 'none' | 'has_debt' }) =>
+      unwrap(db().from('legal_entities').update({ debt_status: v.status }).eq('id', v.entity)),
+    onSuccess: () => {
+      for (const k of ['entities', 'entity', 'tasks']) void qc.invalidateQueries({ queryKey: [k] })
+    },
   })
 }
 

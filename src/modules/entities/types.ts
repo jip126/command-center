@@ -28,6 +28,8 @@ export type LegalEntity = {
   reporting_basis: 'cash' | 'accrual'
   base_currency: string
   website: string | null
+  debt_status: 'unknown' | 'none' | 'has_debt'
+  debt_status_confirmed_at: string | null
   updated_at: string
 }
 
