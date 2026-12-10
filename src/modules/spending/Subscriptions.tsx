@@ -5,6 +5,7 @@ import { formatMoney, parseMoney, sum } from '../../lib/money'
 import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { AllocationDialog } from './AllocationDialog'
+import { Subscribers } from './Subscribers'
 import { useFinancialAccounts, useLedgerAccounts, useProducts, useSaveSubscription, useSubscriptions, type Subscription } from './api'
 
 const frequencies = [['monthly', 'Monthly'], ['annual', 'Yearly'], ['quarterly', 'Quarterly'], ['weekly', 'Weekly'], ['other', 'Other']] as const
@@ -23,6 +24,22 @@ function monthly(s: Subscription): bigint {
 }
 
 export function Subscriptions() {
+  const [tab, setTab] = useState<'paid' | 'subscribers'>('paid')
+  return (
+    <div className="mx-auto max-w-6xl">
+      <PageHeader title="Subscriptions" subtitle="What the business pays for, and who subscribes to the business's products." />
+      <div className="mb-5 flex w-fit gap-1 rounded-xl bg-stone-100 p-1 text-sm">
+        {([['paid', 'Paid by the business'], ['subscribers', 'Our subscribers']] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`rounded-lg px-4 py-1.5 ${tab === k ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'paid' ? <PaidSubscriptions /> : <Subscribers />}
+    </div>
+  )
+}
+
+function PaidSubscriptions() {
   const { businessId } = useParams()
   const subs = useSubscriptions(businessId)
   const entities = useEntities()
@@ -36,9 +53,11 @@ export function Subscriptions() {
   const soon = (d: string | null) => !!d && d <= horizon
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <PageHeader title="Subscriptions" subtitle={`${live.length} active, about ${formatMoney(sum(live.map(monthly)))} a month`}
-        actions={<Button onClick={() => setEditing({ entity_id: businessId, billing_frequency: 'monthly', status: 'active' })}>Add subscription</Button>} />
+    <div>
+      <div className="mb-4 flex items-center justify-between">
+        <p className="text-sm text-muted">{live.length} active, about {formatMoney(sum(live.map(monthly)))} a month</p>
+        <Button onClick={() => setEditing({ entity_id: businessId, billing_frequency: 'monthly', status: 'active' })}>Add subscription</Button>
+      </div>
       <Card>
         <Table head={['Vendor', ...(businessId ? [] : ['Business']), 'Amount', 'Renews', 'Paid from', 'Status', '']}
           empty={subs.isLoading ? 'Loading…' : list.length === 0 ? 'No subscriptions yet. Add software, hosting and memberships so renewals never surprise you.' : undefined}>
