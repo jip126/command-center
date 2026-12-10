@@ -4,3 +4,10 @@ export const formatDate = (d: string | null | undefined) =>
 
 /** Today's local date as YYYY-MM-DD. */
 export const today = () => new Date().toLocaleDateString('en-CA')
+
+/** The local date a number of days from today, as YYYY-MM-DD. */
+export function daysFromToday(days: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return d.toLocaleDateString('en-CA')
+}

@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
+import { QuickExpense } from '../modules/spending/QuickExpense'
 import { businessNav, portfolioNav } from './nav'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -16,6 +18,22 @@ export function AppShell() {
   const items = businessId
     ? businessNav.map((i) => ({ ...i, path: `/b/${businessId}${i.path ? `/${i.path}` : ''}` }))
     : portfolioNav
+  const [quick, setQuick] = useState(false)
+
+  // "N" opens quick expense from anywhere, unless the user is typing or a dialog is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'n' && e.key !== 'N') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
+      if (document.querySelector('[role="dialog"]')) return
+      e.preventDefault()
+      setQuick(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className="flex min-h-screen">
@@ -53,6 +71,7 @@ export function AppShell() {
       <main className="flex-1 px-10 py-8">
         <Outlet />
       </main>
+      {quick && <QuickExpense defaultEntity={businessId} onClose={() => setQuick(false)} />}
     </div>
   )
 }

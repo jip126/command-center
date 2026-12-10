@@ -337,3 +337,25 @@ describe('Subscriptions and budgets', () => {
     })
   })
 })
+
+describe('save_allocation', () => {
+  test('replaces an allocation atomically and rejects totals that do not match', async () => {
+    await asCommit(db, owner, async (q) => {
+      const t = await txn(q, alphaChecking, '2026-06-01', -1000, 'Shared analytics')
+      const lines = (a: number, b: number) => JSON.stringify([{ entity_id: alpha, amount_minor: a }, { entity_id: beta, amount_minor: b }])
+      await q(`select save_allocation($1, null, 'equal', 1000, $2::jsonb)`, [t, lines(500, 500)])
+      await q(`select save_allocation($1, null, 'percentage', 1000, $2::jsonb)`, [t, lines(700, 300)])
+      const rows = (await q(`select amount_minor::int from allocation_view where source_transaction_id = $1 order by 1`, [t])).rows
+      expect(rows.map((r) => r.amount_minor)).toEqual([300, 700])
+      await q('savepoint s')
+      await expect(q(`select save_allocation($1, null, 'fixed', 1000, $2::jsonb)`, [t, lines(700, 200)])).rejects.toThrow(/total 900 cents/)
+      await q('rollback to savepoint s')
+    })
+  })
+
+  test('another user cannot allocate this transaction', async () => {
+    const t = await asCommit(db, owner, (q) => txn(q, alphaChecking, '2026-06-02', -1000, 'Shared analytics 2'))
+    await expect(as(db, stranger, (q) => q(`select save_allocation($1, null, 'equal', 1000, $2::jsonb)`,
+      [t, JSON.stringify([{ entity_id: alpha, amount_minor: 1000 }])]))).rejects.toThrow(/row-level security/)
+  })
+})

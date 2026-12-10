@@ -1,0 +1,163 @@
+import { useState, type FormEvent } from 'react'
+import { useParams } from 'react-router-dom'
+import { formatDate } from '../../lib/dates'
+import { formatMoney } from '../../lib/money'
+import { Badge, Button, Card, Dialog, ErrorNote, PageHeader, Select, Table, Td } from '../../ui/kit'
+import { useEntities } from '../entities/api'
+import {
+  useExpenses, useFinancialAccounts, useMarkTransaction, usePostExpense, usePostOwnerEquity, usePostTransfer,
+  useProducts, useTransactions, useTransferCandidates, useVoidExpense, type Txn,
+} from './api'
+import { AllocationDialog } from './AllocationDialog'
+import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
+import { QuickExpense } from './QuickExpense'
+
+export function Expenses() {
+  const { businessId } = useParams()
+  const [tab, setTab] = useState<'register' | 'review'>('register')
+  const [adding, setAdding] = useState(false)
+  const review = useTransactions({ review: 'unreviewed' })
+  const pending = (review.data ?? []).filter((t) => !businessId || t.entity_id === businessId || t.entity_id === null).length
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <PageHeader title="Expenses" subtitle="Transfers and card payments are never counted as spending."
+        actions={<Button onClick={() => setAdding(true)}>Add expense <span className="ml-1 opacity-70">N</span></Button>} />
+      <div className="mb-4 flex gap-1 rounded-xl bg-stone-100 p-1 text-sm w-fit">
+        {(['register', 'review'] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`rounded-lg px-4 py-1.5 ${tab === t ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>
+            {t === 'register' ? 'Register' : <>Needs review {pending > 0 && <Badge tone="attention">{pending}</Badge>}</>}
+          </button>
+        ))}
+      </div>
+      {tab === 'register' ? <Register entityId={businessId} /> : <Review entityId={businessId} />}
+      {adding && <QuickExpense defaultEntity={businessId} onClose={() => setAdding(false)} />}
+    </div>
+  )
+}
+
+function Register({ entityId }: { entityId?: string }) {
+  const expenses = useExpenses(entityId)
+  const entities = useEntities()
+  const products = useProducts()
+  const voidExpense = useVoidExpense()
+  const [month, setMonth] = useState('')
+  const [splitting, setSplitting] = useState<{ txn: string; total: bigint } | null>(null)
+  const all = expenses.data ?? []
+  const months = [...new Set(all.map((e) => e.entry_date.slice(0, 7)))].sort().reverse()
+  const rows = all.filter((e) => !month || e.entry_date.startsWith(month))
+  const total = rows.reduce((s, e) => s + BigInt(e.amount_minor), 0n)
+  const ename = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? ''
+  const paidBy: Record<string, string> = { entity_account: 'Business account', owner_personal: 'You personally', other_entity: 'Related business' }
+
+  return (
+    <Card actions={
+      <Select className="w-44" value={month} onChange={(e) => setMonth(e.target.value)}
+        options={[['', 'All dates'], ...months.map((m) => [m, m] as const)]} />}
+      title={`Total ${formatMoney(total)}`}>
+      <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Product', 'Paid by', 'Amount', '']}
+        empty={expenses.isLoading ? 'Loading…' : rows.length === 0 ? 'No expenses recorded yet. Zero revenue and low spending are normal at this stage.' : undefined}>
+        {rows.map((e) => (
+          <tr key={`${e.entry_id}-${e.account_id}`}>
+            <Td className="whitespace-nowrap">{formatDate(e.entry_date)}</Td>
+            <Td>{e.vendor ?? e.memo}</Td>
+            {!entityId && <Td>{ename(e.entity_id)}</Td>}
+            <Td>{e.account_name}</Td>
+            <Td>{products.data?.find((p) => p.id === e.product_id)?.name ?? '—'}</Td>
+            <Td className="text-muted">{e.paid_by ? paidBy[e.paid_by] : e.amount_minor < 0 ? 'Reversal' : '—'}</Td>
+            <Td className="tabular text-right">{formatMoney(BigInt(e.amount_minor))}</Td>
+            <Td className="whitespace-nowrap text-right">
+              {e.source_transaction_id && e.amount_minor > 0 && (
+                <Button variant="quiet" onClick={() => setSplitting({ txn: e.source_transaction_id!, total: BigInt(e.amount_minor) })}>Split</Button>
+              )}
+              {e.expense_detail_id && e.amount_minor > 0 && (
+                <Button variant="quiet" disabled={voidExpense.isPending}
+                  onClick={() => { if (confirm('Void this expense? Its ledger entries are reversed and the transaction returns to review.')) voidExpense.mutate(e.expense_detail_id!) }}>
+                  Void
+                </Button>
+              )}
+            </Td>
+          </tr>
+        ))}
+      </Table>
+      <ErrorNote error={voidExpense.error} />
+      {splitting && <AllocationDialog transaction={splitting.txn} total={splitting.total} onClose={() => setSplitting(null)} />}
+    </Card>
+  )
+}
+
+function Review({ entityId }: { entityId?: string }) {
+  const txns = useTransactions({ review: 'unreviewed' })
+  const accounts = useFinancialAccounts()
+  const candidates = useTransferCandidates()
+  const transfer = usePostTransfer()
+  const mark = useMarkTransaction()
+  const equity = usePostOwnerEquity()
+  const [categorizing, setCategorizing] = useState<Txn | null>(null)
+  const list = (txns.data ?? []).filter((t) => t.status === 'posted' && (!entityId || t.entity_id === entityId || t.entity_id === null))
+  const acct = (id: string) => accounts.data?.find((a) => a.id === id)
+  const pairFor = (t: Txn) => candidates.data?.find((c) => c.out_id === t.id || c.in_id === t.id)
+  const err = transfer.error ?? mark.error ?? equity.error
+
+  return (
+    <Card>
+      <Table head={['Date', 'Description', 'Account', 'Amount', '']}
+        empty={txns.isLoading ? 'Loading…' : list.length === 0 ? 'Nothing to review.' : undefined}>
+        {list.map((t) => {
+          const a = acct(t.financial_account_id)
+          const pair = pairFor(t)
+          const other = pair ? (txns.data ?? []).find((x) => x.id === (pair.out_id === t.id ? pair.in_id : pair.out_id)) : undefined
+          return (
+            <tr key={t.id}>
+              <Td className="whitespace-nowrap">{formatDate(t.transaction_date)}</Td>
+              <Td>{t.payee ?? t.description}{other && (
+                <div className="text-xs text-accent">Looks like a transfer with {acct(other.financial_account_id)?.nickname}</div>)}</Td>
+              <Td>{a?.nickname}{a?.ownership === 'personal' && <span className="text-muted"> (personal)</span>}</Td>
+              <Td className={`tabular text-right ${t.amount_minor > 0 ? 'text-good' : ''}`}>{formatMoney(BigInt(t.amount_minor))}</Td>
+              <Td className="whitespace-nowrap text-right">
+                {pair && <Button variant="secondary" onClick={() => transfer.mutate({ out: pair.out_id, in: pair.in_id })}>Match transfer</Button>}
+                <Button variant="quiet" onClick={() => setCategorizing(t)}>{t.amount_minor < 0 ? 'Expense' : 'Refund'}</Button>
+                {a?.ownership === 'business' && t.amount_minor > 0 && (
+                  <Button variant="quiet" onClick={() => equity.mutate({ transaction: t.id, kind: 'owner_contribution' })}>Owner deposit</Button>
+                )}
+                {a?.ownership === 'business' && t.amount_minor < 0 && (
+                  <Button variant="quiet" onClick={() => equity.mutate({ transaction: t.id, kind: 'owner_distribution' })}>Owner draw</Button>
+                )}
+                {a?.ownership === 'personal' && (
+                  <Button variant="quiet" onClick={() => mark.mutate({ id: t.id, review_status: 'ignored' })}>Not business</Button>
+                )}
+              </Td>
+            </tr>
+          )
+        })}
+      </Table>
+      <ErrorNote error={err} />
+      {categorizing && <Categorize txn={categorizing} personal={acct(categorizing.financial_account_id)?.ownership === 'personal'}
+        defaultEntity={entityId ?? categorizing.entity_id ?? ''} onClose={() => setCategorizing(null)} />}
+    </Card>
+  )
+}
+
+function Categorize({ txn, personal, defaultEntity, onClose }: { txn: Txn; personal: boolean; defaultEntity: string; onClose: () => void }) {
+  const post = usePostExpense()
+  const [v, setV] = useState<ExpenseFieldValues>({ entity: defaultEntity, expenseAccount: '', product: '', vendor: txn.payee ?? '', ownerTreatment: '' })
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    await post.mutateAsync({ transaction: txn.id, entity: v.entity, expenseAccount: v.expenseAccount, product: v.product || null,
+      vendor: v.vendor || null, ownerTreatment: personal ? (v.ownerTreatment || null) : null })
+    onClose()
+  }
+  return (
+    <Dialog open title={`${txn.description} · ${formatMoney(BigInt(txn.amount_minor))}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={personal} />
+        <ErrorNote error={post.error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={post.isPending}>Post</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

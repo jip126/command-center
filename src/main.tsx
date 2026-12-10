@@ -12,6 +12,10 @@ import { CompanyInfo } from './modules/entities/CompanyInfo'
 import { Overview } from './modules/entities/Overview'
 import { Ownership } from './modules/entities/Ownership'
 import { Registrations } from './modules/entities/Registrations'
+import { Expenses } from './modules/spending/Expenses'
+import { FinancialAccounts } from './modules/spending/FinancialAccounts'
+import { Products } from './modules/spending/Products'
+import { Subscriptions } from './modules/spending/Subscriptions'
 import { Dashboard } from './pages/Dashboard'
 import { Placeholder } from './pages/Placeholder'
 
@@ -21,6 +25,16 @@ const businessScreens: Record<string, React.ReactNode> = {
   company: <CompanyInfo />,
   registrations: <Registrations />,
   ownership: <Ownership />,
+  accounts: <FinancialAccounts />,
+  expenses: <Expenses />,
+  subscriptions: <Subscriptions />,
+  products: <Products />,
+}
+
+const portfolioScreens: Record<string, React.ReactNode> = {
+  '/expenses': <Expenses />,
+  '/accounts': <FinancialAccounts />,
+  '/subscriptions': <Subscriptions />,
 }
 
 createRoot(document.getElementById('root')!).render(
@@ -34,7 +48,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route index element={<Dashboard />} />
                 <Route path="businesses" element={<Businesses />} />
                 {portfolioNav.slice(2).map((i) => (
-                  <Route key={i.path} path={i.path} element={<Placeholder title={i.label} />} />
+                  <Route key={i.path} path={i.path} element={portfolioScreens[i.path] ?? <Placeholder title={i.label} />} />
                 ))}
               </Route>
               <Route path="/b/:businessId" element={<AppShell />}>

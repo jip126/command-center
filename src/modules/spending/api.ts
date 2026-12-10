@@ -1,0 +1,236 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { db } from '../../lib/supabase'
+import type { CsvMapping, ImportRow } from './csv'
+
+async function unwrap<T>(p: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await p
+  if (error) throw new Error(error.message)
+  return data as T
+}
+
+export type FinancialAccount = {
+  id: string; entity_id: string | null; ownership: 'business' | 'personal'; institution: string | null; nickname: string
+  account_type: string; mask: string | null; currency: string; ledger_account_id: string | null
+  current_balance_minor: number | null; balance_as_of: string | null; connection_status: string
+  csv_mapping: CsvMapping | null; is_active: boolean
+}
+export type Txn = {
+  id: string; financial_account_id: string; entity_id: string | null; source: string; transaction_date: string
+  amount_minor: number; description: string; payee: string | null; status: string; review_status: string; kind: string | null
+}
+export type LedgerAccount = { id: string; entity_id: string; code: string; name: string; account_type: string; subtype: string }
+export type ExpenseLine = {
+  entity_id: string; entry_id: string; entry_date: string; account_id: string; account_code: string; account_name: string
+  subtype: string; product_id: string | null; amount_minor: number; memo: string | null; vendor: string | null
+  paid_by: string | null; owner_treatment: string | null; expense_detail_id: string | null
+  source_transaction_id: string | null; counterparty_entity_id: string | null
+}
+export type Product = { id: string; entity_id: string; name: string; product_type: string; development_status: string }
+export type Subscription = {
+  id: string; entity_id: string; vendor: string; service: string | null; amount_minor: number; currency: string
+  billing_frequency: string; next_renewal_date: string | null; paying_financial_account_id: string | null
+  product_id: string | null; expense_account_id: string | null; status: string; notes: string | null
+}
+
+export const accountTypes = [
+  ['checking', 'Checking'], ['savings', 'Savings'], ['credit_card', 'Credit card'], ['loan', 'Loan'],
+  ['cash', 'Cash'], ['payment_processor', 'Payment processor'], ['other', 'Other'],
+] as const
+
+const invalidateSpending = (qc: ReturnType<typeof useQueryClient>) => {
+  for (const k of ['transactions', 'expenses', 'financial_accounts', 'subscriptions', 'allocations']) {
+    void qc.invalidateQueries({ queryKey: [k] })
+  }
+}
+
+export const useFinancialAccounts = () =>
+  useQuery({
+    queryKey: ['financial_accounts'],
+    queryFn: () => unwrap<FinancialAccount[]>(db().from('financial_accounts').select('*').order('nickname')),
+  })
+
+export function useSaveFinancialAccount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: Partial<FinancialAccount>) =>
+      v.id
+        ? unwrap(db().from('financial_accounts').update(v).eq('id', v.id))
+        : unwrap(db().from('financial_accounts').insert(v)),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export const useLedgerAccounts = () =>
+  useQuery({
+    queryKey: ['ledger_accounts'],
+    queryFn: () => unwrap<LedgerAccount[]>(db().from('accounts').select('id, entity_id, code, name, account_type, subtype')
+      .eq('is_active', true).order('code')),
+  })
+
+export const useProducts = () =>
+  useQuery({
+    queryKey: ['products'],
+    queryFn: () => unwrap<Product[]>(db().from('products').select('id, entity_id, name, product_type, development_status').order('name')),
+  })
+
+export function useAddProduct() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { entity_id: string; name: string; product_type: string; development_status?: string; launch_date?: string | null }) =>
+      unwrap(db().from('products').insert(v)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['products'] }),
+  })
+}
+
+export const useTransactions = (filter: { review?: 'unreviewed'; accountId?: string } = {}) =>
+  useQuery({
+    queryKey: ['transactions', filter],
+    queryFn: () => {
+      let q = db().from('source_transactions').select('*').is('removed_at', null)
+      if (filter.review) q = q.eq('review_status', filter.review)
+      if (filter.accountId) q = q.eq('financial_account_id', filter.accountId)
+      return unwrap<Txn[]>(q.order('transaction_date', { ascending: false }).limit(500))
+    },
+  })
+
+export const useTransferCandidates = () =>
+  useQuery({
+    queryKey: ['transactions', 'transfer_candidates'],
+    queryFn: () => unwrap<{ out_id: string; in_id: string; amount_minor: number }[]>(
+      db().from('transfer_candidates').select('out_id, in_id, amount_minor')),
+  })
+
+export const useExpenses = (entityId?: string) =>
+  useQuery({
+    queryKey: ['expenses', entityId ?? 'all'],
+    queryFn: () => {
+      let q = db().from('expense_register').select('*')
+      if (entityId) q = q.eq('entity_id', entityId)
+      return unwrap<ExpenseLine[]>(q.order('entry_date', { ascending: false }).limit(1000))
+    },
+  })
+
+export function useImport() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { accountId: string; rows: ImportRow[]; fileName: string; sha: string; mapping: CsvMapping }) =>
+      unwrap<{ rows: number; imported: number; duplicates: number }>(db().rpc('import_transactions', {
+        p_account: v.accountId, p_rows: v.rows, p_file_name: v.fileName, p_file_sha256: v.sha,
+      })).then(async (r) => {
+        await db().from('financial_accounts').update({ csv_mapping: v.mapping }).eq('id', v.accountId)
+        return r
+      }),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export type PostExpenseInput = {
+  entity: string; expenseAccount: string; product?: string | null; vendor?: string | null
+  ownerTreatment?: 'contribution' | 'due_to_owner' | null; notes?: string | null; recurring?: boolean
+}
+
+export function usePostExpense() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: PostExpenseInput & { transaction: string }) =>
+      unwrap(db().rpc('post_expense', {
+        p_transaction: v.transaction, p_entity: v.entity, p_expense_account: v.expenseAccount, p_product: v.product ?? null,
+        p_vendor: v.vendor ?? null, p_owner_treatment: v.ownerTreatment ?? null, p_notes: v.notes ?? null,
+        p_is_recurring: v.recurring ?? false,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export function useManualExpense() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: PostExpenseInput & { account: string; date: string; amountMinor: bigint; description: string }) =>
+      unwrap(db().rpc('record_manual_expense', {
+        p_account: v.account, p_date: v.date, p_amount_minor: v.amountMinor.toString(), p_description: v.description,
+        p_entity: v.entity, p_expense_account: v.expenseAccount, p_product: v.product ?? null, p_vendor: v.vendor ?? null,
+        p_owner_treatment: v.ownerTreatment ?? null, p_notes: v.notes ?? null, p_is_recurring: v.recurring ?? false,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export function useVoidExpense() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (detailId: string) => unwrap(db().rpc('void_expense', { p_detail: detailId })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export function usePostTransfer() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { out: string; in: string }) => unwrap(db().rpc('post_transfer', { p_out: v.out, p_in: v.in })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export function usePostOwnerEquity() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { transaction: string; kind: 'owner_contribution' | 'owner_distribution' }) =>
+      unwrap(db().rpc('post_owner_equity', { p_transaction: v.transaction, p_kind: v.kind })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export function useMarkTransaction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; review_status: string; kind?: string | null }) =>
+      unwrap(db().from('source_transactions').update({ review_status: v.review_status, kind: v.kind ?? null }).eq('id', v.id)),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export const useSubscriptions = (entityId?: string) =>
+  useQuery({
+    queryKey: ['subscriptions', entityId ?? 'all'],
+    queryFn: () => {
+      let q = db().from('subscriptions').select('*')
+      if (entityId) q = q.eq('entity_id', entityId)
+      return unwrap<Subscription[]>(q.order('next_renewal_date', { ascending: true, nullsFirst: false }))
+    },
+  })
+
+export function useSaveSubscription() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: Partial<Subscription>) =>
+      v.id ? unwrap(db().from('subscriptions').update(v).eq('id', v.id)) : unwrap(db().from('subscriptions').insert(v)),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export type AllocationLine = { entity_id: string; product_id: string | null; amount_minor: string; weight: string | null }
+
+export const useAllocation = (key: { transaction?: string; subscription?: string }) =>
+  useQuery({
+    queryKey: ['allocations', key],
+    enabled: !!(key.transaction || key.subscription),
+    queryFn: async () => {
+      let q = db().from('allocation_sets').select('id, method, total_minor, allocation_lines(entity_id, product_id, amount_minor, weight)')
+      q = key.transaction ? q.eq('source_transaction_id', key.transaction) : q.eq('subscription_id', key.subscription!)
+      const rows = await unwrap<{ id: string; method: string; total_minor: number; allocation_lines: AllocationLine[] }[]>(q)
+      return rows[0] ?? null
+    },
+  })
+
+/** Replaces the allocation for a transaction or subscription (one database transaction). */
+export function useSaveAllocation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { transaction?: string; subscription?: string; method: string; total: bigint; lines: AllocationLine[] }) =>
+      unwrap(db().rpc('save_allocation', {
+        p_transaction: v.transaction ?? null, p_subscription: v.subscription ?? null, p_method: v.method,
+        p_total_minor: v.total.toString(), p_lines: v.lines,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
