@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,3 +34,29 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+
+  # Applies new SQL migrations to the Supabase project after every test passes.
+  # Needs one repository secret, SUPABASE_DB_URL (the session pooler connection string).
+  migrate:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: supabase-migrations
+      cancel-in-progress: false
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_YES: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when the database secret is not set
+        if: env.SUPABASE_DB_URL == ''
+        run: echo "::notice::SUPABASE_DB_URL is not set, so no migrations were applied."
+      - name: Record migrations that were applied by hand before this workflow existed
+        if: env.SUPABASE_DB_URL != ''
+        run: npx --yes supabase@3.6.0 migration repair --remote="$SUPABASE_DB_URL" --status applied 20261210000100 20261210000200
+      - name: Apply new migrations
+        if: env.SUPABASE_DB_URL != ''
+        run: npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL"

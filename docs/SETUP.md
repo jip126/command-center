@@ -9,8 +9,12 @@
 
 ## Applying database changes
 
-Until a migration workflow is added, new migrations are applied by pasting
-them into Supabase > SQL Editor in order, each in a fresh query tab.
+Migrations in `supabase/migrations/` are applied automatically by the
+`migrate` job in `.github/workflows/ci.yml` after all tests pass on a push to
+`dev` or `main`. It uses one repository secret, `SUPABASE_DB_URL`: the
+Session pooler connection string from Supabase > Connect, with the database
+password filled in. Migrations that delete or rewrite data are never pushed
+without the owner's approval.
 
 ## Live security check
 
