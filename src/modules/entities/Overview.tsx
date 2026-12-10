@@ -40,7 +40,7 @@ export function Overview() {
         {ownerText && <span>· Owned by {ownerText}</span>}
       </p>
       <div className="grid gap-6 md:grid-cols-2">
-        <Card title="Upcoming obligations" actions={<Link className="text-sm text-accent" to="registrations">All registrations</Link>}>
+        <Card title="Upcoming obligations" actions={<Link className="text-sm text-accent" to="company#filings">All filings</Link>}>
           {upcoming.length === 0 ? <p className="text-sm text-muted">Nothing due.</p> : (
             <ul className="divide-y divide-line text-sm">
               {upcoming.map(({ r, d }) => (

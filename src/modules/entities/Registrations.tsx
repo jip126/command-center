@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 import { formatMoney, parseMoney } from '../../lib/money'
-import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
+import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, Select, Table, Td, TextArea } from '../../ui/kit'
 import { formatDate } from '../../lib/dates'
 import { useRegistrations, useSaveRegistration } from './api'
 import { labelOf, registrationKinds, registrationStatuses, type Registration } from './types'
@@ -14,15 +14,17 @@ export function Registrations() {
   const regs = useRegistrations(businessId)
   const [editing, setEditing] = useState<Partial<Registration> | null>(null)
   const list = regs.data ?? []
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#filings' && !regs.isLoading) document.getElementById('filings')?.scrollIntoView({ behavior: 'smooth' })
+  }, [hash, regs.isLoading])
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <PageHeader title="Registrations"
-        subtitle="One row per jurisdiction and obligation. Registering in one state does not cover another."
-        actions={<Button onClick={() => setEditing({ kind: 'formation', status: 'unknown' })}>Add registration</Button>} />
-      <Card>
+    <div id="filings" className="mt-6">
+      <Card title="Filings and renewals" actions={<Button variant="secondary" onClick={() => setEditing({ kind: 'formation', status: 'unknown' })}>Add filing</Button>}>
+        <p className="mb-3 text-sm text-muted">Formation, annual reports, other-state registrations, tax accounts, licenses and permits, with their due dates. One row per state and obligation.</p>
         <Table head={['Jurisdiction', 'Type', 'Number', 'Status', 'Next due', 'Fee']}
-          empty={regs.isLoading ? 'Loading…' : list.length === 0 ? 'No registrations recorded yet.' : undefined}>
+          empty={regs.isLoading ? 'Loading…' : list.length === 0 ? 'No filings recorded yet.' : undefined}>
           {list.map((r) => (
             <tr key={r.id} className="cursor-pointer hover:bg-stone-50" onClick={() => setEditing(r)}>
               <Td className="font-medium">{r.jurisdiction}</Td>

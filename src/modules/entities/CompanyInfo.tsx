@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { Button, Card, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
+import { Registrations } from './Registrations'
 import { useAddIdentifier, useEntity, useEntityTypes, useIdentifiers, useUpdateEntity } from './api'
 import { formationStatuses, stages, type LegalEntity } from './types'
 
@@ -80,6 +81,7 @@ export function CompanyInfo() {
         </Card>
       </form>
       <Identifiers entityId={businessId} />
+      <Registrations />
     </div>
   )
 }
