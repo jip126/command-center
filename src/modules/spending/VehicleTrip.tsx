@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { formatDate, today } from '../../lib/dates'
 import { formatMoney } from '../../lib/money'
-import { Button, Card, ErrorNote, Field, Input, Select, Table, Td, TextArea } from '../../ui/kit'
+import { Button, Card, DialogFooter, ErrorNote, Field, Input, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { mileageAmount, parseMiles, rateLabel, useMileageRates, useRecordTrip, useTrips, useVoidTrip, type Trip } from './api'
 
@@ -51,17 +51,37 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
     const last = legs[legs.length - 1]
     setDay(i, { legs: [...legs, back ? { from: last.to, to: legs[0].from, miles: '' } : blankLeg(last.to)] })
   }
+  // The first and last travel days follow the trip's dates; days added in between
+  // go before the last one.
+  const multi = days.length > 1
   const addDay = () => {
-    const last = days[days.length - 1]
-    let date = last.date ? nextDate(last.date) : f.start
-    if (date > f.end) date = f.end
-    const lastLegs = last.legs
-    setDays([...days, { date, legs: [blankLeg(lastLegs[lastLegs.length - 1]?.to ?? '')] }])
+    const before = multi ? days[days.length - 2] : days[0]
+    let date = before.date ? nextDate(before.date) : f.start
+    if (multi && date >= days[days.length - 1].date) date = ''
+    if (date > f.end) date = ''
+    const prevLegs = before.legs
+    const day = { date, legs: [blankLeg(prevLegs[prevLegs.length - 1]?.to ?? '')] }
+    setDays(multi ? [...days.slice(0, -1), day, days[days.length - 1]] : [...days, day])
+  }
+  const syncDates = (start: string, end: string) => {
+    let next = days.map((d, i) => (i === 0 ? { ...d, date: start } : d))
+    if (end > start) {
+      if (next.length === 1) next = [...next, { date: end, legs: [{ ...blankLeg(), to: next[0].legs[0].from }] }]
+      else next = next.map((d, i) => (i === next.length - 1 ? { ...d, date: end } : d))
+    } else if (next.length === 2 && next[1].legs.every((l) => !l.miles.trim())) {
+      next = next.slice(0, 1)
+    }
+    setDays(next)
   }
   const setStart = (start: string) => {
+    if (!start) return setF({ ...f, start })
     const end = f.end < start ? start : f.end
     setF({ ...f, start, end })
-    if (days.length === 1) setDay(0, { date: start })
+    syncDates(start, end)
+  }
+  const setEnd = (end: string) => {
+    setF({ ...f, end })
+    if (end && f.start && end >= f.start) syncDates(f.start, end)
   }
 
   async function submit(e: FormEvent) {
@@ -92,7 +112,7 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
       </Field>
       <div className="grid grid-cols-2 gap-4">
         <Field label="Trip starts"><Input type="date" required value={f.start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <Field label="Trip ends"><Input type="date" required min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+        <Field label="Trip ends"><Input type="date" required min={f.start} value={f.end} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
       <Field label="Purpose of the trip"><Input required value={f.purpose} placeholder="Art review with the contractor" onChange={(e) => setF({ ...f, purpose: e.target.value })} /></Field>
       <Field label="Who you met with"><Input value={f.metWith} placeholder="Names and companies" onChange={(e) => setF({ ...f, metWith: e.target.value })} /></Field>
@@ -106,12 +126,14 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
             <div key={i} className="rounded-lg border border-line p-3">
               <div className="mb-2 flex items-center gap-3">
                 <Input type="date" aria-label={`Travel day ${i + 1} date`} className="max-w-44" min={f.start} max={f.end} value={d.date}
+                  readOnly={i === 0 || i === days.length - 1} title={i === 0 || i === days.length - 1 ? 'Set by the trip dates' : undefined}
                   onChange={(e) => setDay(i, { date: e.target.value })} />
+                {multi && (i === 0 || i === days.length - 1) && <span className="text-xs font-medium text-muted">{i === 0 ? 'First day' : 'Last day'}</span>}
                 <span className="text-sm text-muted tabular">
                   {dayTotals[i].miles !== null && `${miles(dayTotals[i].miles!)} mi`}
                   {dayTotals[i].amount !== null && ` · ${formatMoney(dayTotals[i].amount!)}`}
                 </span>
-                {days.length > 1 && (
+                {days.length > 1 && i !== 0 && i !== days.length - 1 && (
                   <button type="button" className="ml-auto text-sm text-muted hover:text-problem" onClick={() => setDays(days.filter((_, j) => j !== i))}>
                     Remove day
                   </button>
@@ -139,7 +161,7 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
             </div>
           ))}
         </div>
-        <button type="button" className="mt-2 text-sm text-accent" onClick={addDay}>+ Add a travel day</button>
+        {f.end > f.start && <button type="button" className="mt-2 text-sm text-accent" onClick={addDay}>+ Add a travel day in between</button>}
       </div>
 
       <div className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
@@ -155,10 +177,10 @@ export function TripForm({ defaultEntity, onDone, onCancel }: { defaultEntity?: 
       </Field>
       {problem && <p className="text-sm text-problem">{problem}</p>}
       <ErrorNote error={record.error} />
-      <div className="flex justify-end gap-2">
+      <DialogFooter>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={record.isPending}>{record.isPending ? 'Saving…' : 'Save trip'}</Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

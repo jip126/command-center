@@ -89,19 +89,27 @@ export const Td = ({ children, className = '' }: { children?: ReactNode; classNa
 
 export function Dialog({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   if (!open) return null
+  // The dialog never grows past the window: its header stays put and its body scrolls,
+  // so long forms (like a multi-day trip) can always reach their buttons.
   return (
-    <div className="fixed inset-0 z-20 flex items-start justify-center overflow-y-auto bg-stone-900/20 px-4 py-16"
+    <div className="fixed inset-0 z-20 flex items-start justify-center bg-stone-900/20 px-4 py-6 sm:py-10"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} rounded-2xl border border-line bg-card p-6 shadow-lg`}>
-        <div className="mb-5 flex items-center justify-between">
+      <div role="dialog" aria-modal="true" aria-label={title}
+        className={`flex max-h-full w-full flex-col ${wide ? 'max-w-3xl' : 'max-w-lg'} rounded-2xl border border-line bg-card shadow-lg`}>
+        <div className="flex shrink-0 items-center justify-between px-6 pt-6 pb-5">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="text-muted hover:text-ink">✕</button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><div className="px-6 pb-6">{children}</div></div>
       </div>
     </div>
   )
 }
+
+/** A dialog's action buttons, pinned to the bottom of the dialog while its body scrolls. */
+export const DialogFooter = ({ children }: { children: ReactNode }) => (
+  <div className="sticky bottom-0 z-10 -mx-6 -mb-6 flex justify-end gap-2 border-t border-line bg-card px-6 py-4">{children}</div>
+)
 
 export const ErrorNote = ({ error }: { error: unknown }) =>
   error ? <p role="alert" className="mt-3 rounded-lg bg-problem-soft px-3 py-2 text-sm text-problem">{(error as Error).message}</p> : null

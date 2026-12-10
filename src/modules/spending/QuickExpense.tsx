@@ -3,7 +3,7 @@ import { allocate, formatMoney, parseMoney, sum, toDecimal } from '../../lib/mon
 import { db, unwrap } from '../../lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 import { today } from '../../lib/dates'
-import { Button, Dialog, ErrorNote, Field, Input, Select } from '../../ui/kit'
+import { Button, Dialog, DialogFooter, ErrorNote, Field, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
@@ -185,10 +185,10 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
             The expense was saved, but the receipt could not be stored. You can add it from the expense list. <ErrorNote error={receiptError} />
           </div>
         )}
-        <div className="flex justify-end gap-2">
+        <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose}>{receiptError != null ? 'Close' : 'Cancel'}</Button>
           <Button type="submit" disabled={save.isPending || sharedSaving || !!shareProblem || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{save.isPending ? 'Saving…' : 'Save expense'}</Button>
-        </div>
+        </DialogFooter>
       </form>}
     </Dialog>
   )
