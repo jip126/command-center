@@ -159,7 +159,7 @@ function SubscriptionForm({ initial, onClose }: { initial: Partial<Subscription>
         <ErrorNote error={save.error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
         </div>
       </form>
     </Dialog>

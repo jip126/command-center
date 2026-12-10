@@ -4,7 +4,7 @@ import { db, unwrap } from '../../lib/supabase'
 export type DocumentRow = {
   id: string; entity_id: string; title: string; category: string; sensitive: boolean
   document_date: string | null; expires_on: string | null; notes: string | null; archived_at: string | null
-  created_at: string; current_version_id: string | null; version_no: number | null; file_name: string | null
+  created_at: string; doc_type: string | null; current_version_id: string | null; version_no: number | null; file_name: string | null
   mime_type: string | null; size_bytes: number | null; uploaded_at: string | null; version_count: number
 }
 export type DocumentVersion = {
@@ -17,6 +17,51 @@ export const categories = [
   ['contract', 'Contract'], ['bank', 'Bank'], ['receipt', 'Receipt'], ['invoice', 'Invoice'],
   ['legal', 'Legal'], ['other', 'Other'],
 ] as const
+
+// Specific document types. Picking one fills in the category (and title), and some
+// check off their setup step when uploaded.
+export type DocType = { code: string; label: string; category: string; sensitive?: boolean }
+export const docTypeGroups: { group: string; types: DocType[] }[] = [
+  { group: 'Formation', types: [
+    { code: 'articles_of_organization', label: 'Articles of Organization (LLC)', category: 'formation' },
+    { code: 'articles_of_incorporation', label: 'Articles of Incorporation (corporation)', category: 'formation' },
+    { code: 'certificate_of_formation', label: 'Certificate of formation or state filing receipt', category: 'formation' },
+    { code: 'operating_agreement', label: 'Operating Agreement', category: 'operating_agreement' },
+    { code: 'bylaws', label: 'Bylaws', category: 'formation' },
+    { code: 'organizational_resolutions', label: 'Organizational minutes or resolutions', category: 'formation' },
+    { code: 'registered_agent', label: 'Registered agent appointment', category: 'formation' },
+    { code: 'name_reservation', label: 'Name reservation', category: 'formation' },
+    { code: 'dba_filing', label: 'DBA or assumed name filing', category: 'registration' },
+    { code: 'foreign_qualification', label: 'Registration to do business in another state', category: 'registration' },
+  ] },
+  { group: 'Tax', types: [
+    { code: 'ein_letter', label: 'EIN confirmation letter (IRS CP 575)', category: 'tax', sensitive: true },
+    { code: 'tax_election', label: 'Tax election (for example Form 2553 or 8832)', category: 'tax', sensitive: true },
+    { code: 'state_tax_registration', label: 'State tax registration', category: 'tax' },
+    { code: 'sales_tax_permit', label: 'Sales tax permit', category: 'tax' },
+    { code: 'tax_return', label: 'Tax return', category: 'tax', sensitive: true },
+  ] },
+  { group: 'Keeping in good standing', types: [
+    { code: 'annual_report', label: 'Annual report filing', category: 'registration' },
+    { code: 'good_standing', label: 'Certificate of good standing', category: 'registration' },
+    { code: 'business_license', label: 'Business license or permit', category: 'license' },
+    { code: 'amendment', label: 'Amendment to formation documents', category: 'formation' },
+  ] },
+  { group: 'Banking and credit', types: [
+    { code: 'bank_account', label: 'Bank account opening documents', category: 'bank', sensitive: true },
+    { code: 'bank_statement', label: 'Bank statement', category: 'bank', sensitive: true },
+    { code: 'duns', label: 'DUNS number confirmation', category: 'legal' },
+  ] },
+  { group: 'Other', types: [
+    { code: 'insurance_policy', label: 'Insurance policy', category: 'insurance' },
+    { code: 'contract', label: 'Contract or agreement', category: 'contract' },
+    { code: 'trademark', label: 'Trademark or copyright filing', category: 'legal' },
+    { code: 'invoice', label: 'Invoice', category: 'invoice' },
+    { code: 'other', label: 'Other', category: 'other' },
+  ] },
+]
+export const docTypes = docTypeGroups.flatMap((g) => g.types)
+export const docTypeLabel = (code: string | null) => docTypes.find((t) => t.code === code)?.label ?? null
 
 export const MAX_BYTES = 50 * 1024 * 1024
 
@@ -61,10 +106,10 @@ export async function uploadVersion(entityId: string, documentId: string, file: 
 export function useAddDocument() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (v: { entityId: string; title: string; category: string; sensitive: boolean; documentDate: string | null; expiresOn: string | null; notes: string | null; file: File }) => {
+    mutationFn: async (v: { entityId: string; title: string; category: string; docType: string | null; sensitive: boolean; documentDate: string | null; expiresOn: string | null; notes: string | null; file: File }) => {
       const id = await unwrap<string>(db().rpc('create_document', {
         p_entity: v.entityId, p_title: v.title, p_category: v.category, p_sensitive: v.sensitive,
-        p_document_date: v.documentDate, p_expires_on: v.expiresOn, p_notes: v.notes,
+        p_document_date: v.documentDate, p_expires_on: v.expiresOn, p_notes: v.notes, p_doc_type: v.docType,
       }))
       await uploadVersion(v.entityId, id, v.file)
       return id

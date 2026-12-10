@@ -4,7 +4,7 @@ import { formatDate, daysFromToday, today } from '../../lib/dates'
 import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import {
-  categories, formatBytes, latestPath, MAX_BYTES, openFile, useAddDocument, useAddVersion, useArchiveDocument,
+  categories, docTypeGroups, docTypeLabel, docTypes, formatBytes, latestPath, MAX_BYTES, openFile, useAddDocument, useAddVersion, useArchiveDocument,
   useDocuments, useVersions, type DocumentRow,
 } from './api'
 
@@ -41,7 +41,7 @@ export function Documents() {
         <Input className="w-48" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select className="w-48" value={filter} onChange={(e) => setFilter(e.target.value)} options={[['', 'All categories'], ...categories]} />
       </div>}>
-        <Table head={['Document', ...(businessId ? [] : ['Business']), 'Category', 'Dated', 'Expires', 'Versions', '']}
+        <Table head={['Document', ...(businessId ? [] : ['Business']), 'Type', 'Dated', 'Expires', 'Versions', '']}
           empty={docs.isLoading ? 'Loading…' : list.length === 0 ? 'No documents yet. Start with formation papers and the operating agreement.' : undefined}>
           {list.map((d) => (
             <tr key={d.id}>
@@ -51,7 +51,7 @@ export function Documents() {
                 <div className="text-xs text-muted">{d.file_name} {formatBytes(d.size_bytes)}</div>
               </Td>
               {!businessId && <Td>{ename(d.entity_id)}</Td>}
-              <Td>{catLabel(d.category)}</Td>
+              <Td>{docTypeLabel(d.doc_type) ?? catLabel(d.category)}</Td>
               <Td className="whitespace-nowrap">{d.document_date ? formatDate(d.document_date) : '—'}</Td>
               <Td className={`whitespace-nowrap ${d.expires_on && d.expires_on < now ? 'text-problem font-medium' : d.expires_on && d.expires_on <= soon ? 'text-attention font-medium' : ''}`}>
                 {d.expires_on ? formatDate(d.expires_on) : '—'}</Td>
@@ -76,14 +76,20 @@ function FileInput({ onFile }: { onFile: (f: File | null) => void }) {
 function AddDocument({ defaultEntity, onClose }: { defaultEntity?: string; onClose: () => void }) {
   const entities = useEntities()
   const add = useAddDocument()
-  const [f, setF] = useState({ entity: defaultEntity ?? '', title: '', category: 'other', sensitive: false, documentDate: '', expiresOn: '', notes: '' })
+  const [f, setF] = useState({ entity: defaultEntity ?? '', title: '', docType: '', category: 'other', sensitive: false, documentDate: '', expiresOn: '', notes: '' })
+  const [autoTitle, setAutoTitle] = useState(true)
+  const pickType = (code: string) => {
+    const t = docTypes.find((x) => x.code === code)
+    setF((v) => ({ ...v, docType: code, category: t?.category ?? 'other', sensitive: t?.sensitive ?? v.sensitive,
+      title: autoTitle && t && t.code !== 'other' ? t.label.replace(/\s*\(.*\)$/, '') : v.title }))
+  }
   const [file, setFile] = useState<File | null>(null)
   const tooBig = !!file && file.size > MAX_BYTES
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!file || tooBig) return
-    await add.mutateAsync({ entityId: f.entity, title: f.title.trim() || file.name, category: f.category, sensitive: f.sensitive,
+    await add.mutateAsync({ entityId: f.entity, title: f.title.trim() || file.name, category: f.category, docType: f.docType || null, sensitive: f.sensitive,
       documentDate: f.documentDate || null, expiresOn: f.expiresOn || null, notes: f.notes.trim() || null, file })
     onClose()
   }
@@ -91,15 +97,25 @@ function AddDocument({ defaultEntity, onClose }: { defaultEntity?: string; onClo
   return (
     <Dialog open title="Upload document" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        <Field label="What is it?">
+          <select required value={f.docType} onChange={(e) => pickType(e.target.value)}
+            className="w-full rounded-lg border border-line bg-page px-3 py-2 text-[0.95rem] outline-none focus:border-accent focus:bg-card">
+            <option value="">Choose a document type…</option>
+            {docTypeGroups.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.types.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
         <FileInput onFile={(x) => { setFile(x); if (x && !f.title) setF((v) => ({ ...v, title: x.name.replace(/\.[^.]+$/, '') })) }} />
         {tooBig && <p className="text-sm text-problem">This file is over 50 MB, the storage limit per file.</p>}
         <Field label="Business">
           <Select required value={f.entity} onChange={(e) => setF({ ...f, entity: e.target.value })}
             options={[['', 'Choose business'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
         </Field>
-        <Field label="Title"><Input required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Category"><Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={categories} /></Field>
+          <Field label="Title"><Input required value={f.title} onChange={(e) => { setAutoTitle(false); setF({ ...f, title: e.target.value }) }} /></Field>
           <Field label="Document date"><Input type="date" value={f.documentDate} onChange={(e) => setF({ ...f, documentDate: e.target.value })} /></Field>
         </div>
         <Field label="Expires" hint="Optional. You'll get a reminder 30 days before.">
@@ -113,7 +129,7 @@ function AddDocument({ defaultEntity, onClose }: { defaultEntity?: string; onClo
         <ErrorNote error={add.error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={!file || tooBig || add.isPending}>{add.isPending ? 'Uploading…' : 'Upload'}</Button>
+          <Button type="submit" disabled={!file || tooBig || add.isPending}>{add.isPending ? 'Uploading…' : 'Upload'}</Button>
         </div>
       </form>
     </Dialog>
@@ -129,7 +145,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentRow; onClose: () => voi
 
   return (
     <Dialog open title={doc.title} onClose={onClose}>
-      <p className="mb-4 text-sm text-muted">{catLabel(doc.category)}{doc.document_date && ` · dated ${formatDate(doc.document_date)}`}
+      <p className="mb-4 text-sm text-muted">{docTypeLabel(doc.doc_type) ?? catLabel(doc.category)}{doc.document_date && ` · dated ${formatDate(doc.document_date)}`}
         {doc.expires_on && ` · expires ${formatDate(doc.expires_on)}`}</p>
       {doc.notes && <p className="mb-4 whitespace-pre-wrap text-sm">{doc.notes}</p>}
       <h3 className="mb-2 text-sm font-medium">Versions</h3>
@@ -157,7 +173,7 @@ function DocumentDetail({ doc, onClose }: { doc: DocumentRow; onClose: () => voi
             onClick={async () => { if (confirm('Archive this document? It is hidden from lists, and its files are kept.')) { await archive.mutateAsync(doc.id); onClose() } }}>
             Archive
           </Button>
-          <Button disabled={!file || (file?.size ?? 0) > MAX_BYTES || addVersion.isPending}>{addVersion.isPending ? 'Uploading…' : 'Upload version'}</Button>
+          <Button type="submit" disabled={!file || (file?.size ?? 0) > MAX_BYTES || addVersion.isPending}>{addVersion.isPending ? 'Uploading…' : 'Upload version'}</Button>
         </div>
       </form>
     </Dialog>

@@ -245,7 +245,7 @@ function OfferingForm({ initial, onClose }: { initial: Partial<Offering>; onClos
           }}>Retire</Button> : <span />}
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button disabled={save.isPending}>Save</Button>
+            <Button type="submit" disabled={save.isPending}>Save</Button>
           </div>
         </div>
       </form>
@@ -350,7 +350,7 @@ function ImportMetrics({ offerings, defaultOffering, onClose }: { offerings: Off
         <ErrorNote error={save.error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={!csv || save.isPending || !f.start || !f.end || f.end < f.start || (f.dimension !== 'total' && !cols.value)}>
+          <Button type="submit" disabled={!csv || save.isPending || !f.start || !f.end || f.end < f.start || (f.dimension !== 'total' && !cols.value)}>
             {save.isPending ? 'Importing…' : 'Import'}
           </Button>
         </div>

@@ -40,6 +40,17 @@ describe('Documents', () => {
     })
   })
 
+  test('an EIN letter document checks off the EIN setup step', async () => {
+    await as(db, owner, async (q) => {
+      const doc = (await q(`select create_document($1, 'EIN letter', 'tax', true, null, null, null, 'ein_letter') as id`, [alpha])).rows[0].id
+      const p = path(alpha, doc)
+      await q(`insert into storage.objects (bucket_id, name) values ('documents', $1)`, [p])
+      await q(`select add_document_version($1, $2, 'cp575.pdf', 'application/pdf', 1000, $3)`, [doc, p, 'b'.repeat(64)])
+      expect((await q(`select doc_type from document_list where id = $1`, [doc])).rows[0].doc_type).toBe('ein_letter')
+      expect((await q(`select status from tasks where entity_id = $1 and template_code = 'ein'`, [alpha])).rows[0].status).toBe('done')
+    })
+  })
+
   test('a file path must belong to the document and business', async () => {
     await as(db, owner, async (q) => {
       const doc = (await q(`select create_document($1, 'Receipt') as id`, [alpha])).rows[0].id

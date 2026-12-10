@@ -59,7 +59,7 @@ function AddProduct({ entityId, onClose }: { entityId: string; onClose: () => vo
         <ErrorNote error={add.error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={add.isPending}>Save</Button>
+          <Button type="submit" disabled={add.isPending}>Save</Button>
         </div>
       </form>
     </Dialog>

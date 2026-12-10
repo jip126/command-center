@@ -141,7 +141,7 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
           ) : <span />}
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button disabled={update.isPending}>Save</Button>
+            <Button type="submit" disabled={update.isPending}>Save</Button>
           </div>
         </div>
       </form>
@@ -180,7 +180,7 @@ function AddTask({ entityId, onClose }: { entityId?: string; onClose: () => void
         <ErrorNote error={add.error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={add.isPending}>Add</Button>
+          <Button type="submit" disabled={add.isPending}>Add</Button>
         </div>
       </form>
     </Dialog>
