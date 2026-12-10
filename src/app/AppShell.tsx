@@ -39,12 +39,12 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-card px-4 py-5">
-        <div className="mb-6 flex items-center gap-2 px-2">
+      <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r border-line bg-card px-4 py-5">
+        <div className="mb-6 flex shrink-0 items-center gap-2 px-2">
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           <span className="text-[1.05rem] font-semibold">Command Center</span>
         </div>
-        <nav aria-label="Main" className="space-y-0.5">
+        <nav aria-label="Main" className="-mx-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1">
           {portfolioNav.map((item) => (
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
@@ -63,10 +63,10 @@ export function AppShell() {
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>
           ))}
         </nav>
-        <div className="mt-auto pt-6">
+        <div className="shrink-0 pt-4">
           <Button className="w-full justify-center" onClick={() => setQuick(true)}>Quick Expense <span className="ml-1 opacity-70">N</span></Button>
         </div>
-        <div className="mt-4 border-t border-line px-2 pt-4 text-sm">
+        <div className="mt-4 shrink-0 border-t border-line px-2 pt-4 text-sm">
           <p className="truncate text-muted" title={session?.user.email}>{session?.user.email}</p>
           <button className="mt-1 text-muted hover:text-ink" onClick={() => void signOut()}>Sign out</button>
         </div>
