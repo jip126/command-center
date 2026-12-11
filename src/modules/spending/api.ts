@@ -273,7 +273,11 @@ export const useCashFlow = (from: string) =>
 export const PAY_CASH = '__cash'
 export const PAY_CARD = '__card'
 const AUTO_NOTE = 'Added by Quick Expense'
-export const isAutoPersonal = (a: FinancialAccount) => a.ownership === 'personal' && a.notes === AUTO_NOTE
+// Accounts the app makes for itself and offers through other choices, so they're left out of
+// "Paid from" lists: Cash / Personal card (offered as choices above), and the personal vehicle
+// account that only holds mileage (a car is never a way to pay).
+export const isAutoPersonal = (a: FinancialAccount) =>
+  a.ownership === 'personal' && (a.notes === AUTO_NOTE || a.notes === 'Personal vehicle (mileage)')
 export const isPersonalChoice = (v: string) => v === PAY_CASH || v === PAY_CARD
 export const personalChoices = [[PAY_CASH, 'Cash'], [PAY_CARD, 'Personal card']] as const
 

@@ -5,10 +5,11 @@ import { allocate, type Cents } from '../../lib/money'
 export type SharedBill = {
   id: string; name: string; vendor: string | null; category_code: string; typical_amount_minor: number | null
   billing_frequency: string; next_due_date: string | null; paying_financial_account_id: string | null
-  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null
+  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string
   shared_bill_members: { entity_id: string; weight: number }[]
 }
-export type SharedBillPayment = { id: string; bill_id: string; paid_on: string; amount_minor: number; source_transaction_id: string; voided_at: string | null }
+export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
+  source_transaction_id: string; voided_at: string | null; has_bill: boolean }
 /** Quick picks: each kind of shared bill and the category it posts to in every business. */
 export const billKinds = [
   { code: '7410', label: 'Phone' },
@@ -46,7 +47,7 @@ export function monthlyOf(amount: Cents, frequency: string): Cents {
   }
 }
 
-const keys = ['shared_bills', 'shared_bill_payments', 'shared_bill_shares', 'transactions', 'expenses', 'financial_accounts', 'tasks']
+const keys = ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'shared_bill_shares', 'transactions', 'expenses', 'financial_accounts', 'tasks']
 const invalidate = (qc: ReturnType<typeof useQueryClient>) => { for (const k of keys) void qc.invalidateQueries({ queryKey: [k] }) }
 
 export const useSharedBills = () =>
@@ -55,12 +56,26 @@ export const useSharedBills = () =>
     queryFn: () => unwrap<SharedBill[]>(db().from('shared_bills').select('*, shared_bill_members(entity_id, weight)').order('name')),
   })
 
-export const useSharedBillPayments = (billId?: string) =>
+/** Payments of every shared bill from a month on (first of month, YYYY-MM-01), with whether the bill is attached. */
+export const useSharedBillPayments = (fromMonth: string) =>
   useQuery({
-    queryKey: ['shared_bill_payments', billId],
-    enabled: !!billId,
-    queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payments').select('*').eq('bill_id', billId!).order('paid_on', { ascending: false }).limit(24)),
+    queryKey: ['shared_bill_payments', fromMonth],
+    queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payment_status').select('*').gte('period_month', fromMonth)
+      .is('voided_at', null).order('paid_on', { ascending: false })),
   })
+
+export const useBillPaymentHistory = (billId: string) =>
+  useQuery({
+    queryKey: ['shared_bill_history', billId],
+    queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payment_status').select('*').eq('bill_id', billId)
+      .order('period_month', { ascending: false }).order('paid_on', { ascending: false }).limit(36)),
+  })
+
+/** The posted lines (one per business) of a payment, so a copy of the bill can be attached to each. */
+export async function paymentLines(sourceTransactionId: string) {
+  return unwrap<{ id: string; entity_id: string }[]>(db().from('expense_details').select('id, entity_id')
+    .eq('source_transaction_id', sourceTransactionId).eq('status', 'posted'))
+}
 
 export type SharedBillInput = Omit<SharedBill, 'id' | 'shared_bill_members'> & { id?: string; members: { entity_id: string; weight: number }[] }
 
@@ -90,14 +105,13 @@ export function useSaveSharedBill() {
 export function usePaySharedBill() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (p: { bill: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null }) => {
+    mutationFn: async (p: { bill: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string }) => {
       const paymentId = await unwrap<string>(db().rpc('pay_shared_bill', {
-        p_bill: p.bill, p_date: p.date, p_amount_minor: p.amountMinor.toString(), p_account: p.account, p_owner_treatment: p.ownerTreatment,
+        p_bill: p.bill, p_date: p.date, p_amount_minor: p.amountMinor.toString(), p_account: p.account, p_owner_treatment: p.ownerTreatment, p_period: p.period,
       }))
       // Each business's posted share, so a receipt can be attached to all of them.
       const pay = await unwrap<{ source_transaction_id: string }>(db().from('shared_bill_payments').select('source_transaction_id').eq('id', paymentId).single())
-      const lines = await unwrap<{ id: string; entity_id: string }[]>(db().from('expense_details').select('id, entity_id')
-        .eq('source_transaction_id', pay.source_transaction_id).eq('status', 'posted'))
+      const lines = await paymentLines(pay.source_transaction_id)
       return { paymentId, lines }
     },
     onSuccess: () => invalidate(qc),
