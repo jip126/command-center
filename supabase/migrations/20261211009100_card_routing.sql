@@ -239,3 +239,8 @@ begin
 end $$;
 
 select private.complete_shared_card_readiness();
+
+-- Spelling fix (Patrick 2026-12-11): the card-holding business is "Consigliere".
+update public.legal_entities
+   set legal_name = replace(legal_name, 'Consiglieri', 'Consigliere')
+ where legal_name like '%Consiglieri%';

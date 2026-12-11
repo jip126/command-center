@@ -14,7 +14,7 @@ beforeAll(async () => {
   owner = await createUser(db, { portfolioOwner: true })
   alpha = await createEntity(db, owner, 'Alpha Games LLC')
   beta = await createEntity(db, owner, 'Beta Apps LLC')
-  holdco = await createEntity(db, owner, 'Consiglieri, LLC')
+  holdco = await createEntity(db, owner, 'Consigliere, LLC')
   card = await asCommit(db, owner, async (q) =>
     (await q(`insert into financial_accounts (entity_id, ownership, nickname, account_type, mask) values ($1, 'business', 'Shared card', 'credit_card', '1234') returning id`, [holdco])).rows[0].id)
 })
@@ -45,7 +45,7 @@ test('a shared purchase splits evenly across active businesses; the card busines
     const reg = (await q(`select l.legal_name, r.amount_minor::int as a, r.paid_by from expense_register r join legal_entities l on l.id = r.entity_id
                            where r.source_transaction_id = $1 order by l.legal_name`, [t])).rows
     expect(reg.map((r) => [r.legal_name, r.a, r.paid_by])).toEqual([
-      ['Alpha Games LLC', 334, 'other_entity'], ['Beta Apps LLC', 333, 'other_entity'], ['Consiglieri, LLC', 333, 'entity_account'],
+      ['Alpha Games LLC', 334, 'other_entity'], ['Beta Apps LLC', 333, 'other_entity'], ['Consigliere, LLC', 333, 'entity_account'],
     ])
     const bal = async (e: string, sub: string) => (await q(`select coalesce(sum(debit_minor - credit_minor), 0)::int as b from ledger_lines where entity_id = $1 and subtype = $2`, [e, sub])).rows[0].b
     expect(await bal(holdco, 'credit_card')).toBe(-1000)
