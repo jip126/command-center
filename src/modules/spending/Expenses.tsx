@@ -18,7 +18,7 @@ import { useQueryClient } from '@tanstack/react-query'
 export function Expenses() {
   const { businessId } = useParams()
   const [tab, setTab] = useState<'register' | 'review'>('register')
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<false | 'expense' | 'trip'>(false)
   const [scanning, setScanning] = useState(false)
   const review = useTransactions({ review: 'unreviewed' })
   const pending = (review.data ?? []).filter((t) => !businessId || t.entity_id === businessId || t.entity_id === null).length
@@ -28,7 +28,8 @@ export function Expenses() {
       <PageHeader title="Expenses" subtitle="Transfers and card payments are never counted as spending."
         actions={<div className="flex gap-2">
           <Button variant="secondary" onClick={() => setScanning(true)}>Scan receipts</Button>
-          <Button onClick={() => setAdding(true)}>Add expense <span className="ml-1 opacity-70">N</span></Button>
+          <Button variant="secondary" onClick={() => setAdding('trip')}>Log a trip</Button>
+          <Button onClick={() => setAdding('expense')}>Add expense <span className="ml-1 opacity-70">N</span></Button>
         </div>} />
       <div className="mb-4 flex gap-1 rounded-xl bg-stone-100 p-1 text-sm w-fit">
         {(['register', 'review'] as const).map((t) => (
@@ -39,7 +40,7 @@ export function Expenses() {
         ))}
       </div>
       {tab === 'register' ? <Register entityId={businessId} /> : <Review entityId={businessId} />}
-      {adding && <QuickExpense defaultEntity={businessId} onClose={() => setAdding(false)} />}
+      {adding && <QuickExpense defaultEntity={businessId} initialMode={adding} onClose={() => setAdding(false)} />}
       {scanning && <ReceiptBatch defaultEntity={businessId} onClose={() => setScanning(false)} />}
     </div>
   )

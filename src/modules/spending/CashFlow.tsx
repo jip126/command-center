@@ -4,7 +4,7 @@ import { formatDate } from '../../lib/dates'
 import { formatMoney, sum } from '../../lib/money'
 import { Button, PageHeader, Table, Td } from '../../ui/kit'
 import { Expenses } from './Expenses'
-import { MileageLog } from './VehicleTrip'
+import { TripLog } from './Trips'
 import { useCashFlow, useFinancialAccounts, useMarkTransaction, type CashFlowItem } from './api'
 
 const amt = (i: CashFlowItem) => BigInt(i.amount_minor)
@@ -55,7 +55,7 @@ export function CashFlow() {
         owner contributions or draws are never counted.
       </p>
       <div className="mt-10"><Expenses /></div>
-      <div className="mt-6"><MileageLog entityId={businessId} /></div>
+      <div className="mt-6"><TripLog entityId={businessId} /></div>
     </div>
   )
 }

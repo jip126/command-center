@@ -9,19 +9,21 @@ import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useF
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
-import { TripForm } from './VehicleTrip'
+import { MileageForm, TripBuilder } from './Trips'
 import type { ReceiptGuess } from './receipt'
 
 const LAST = 'cc.quickExpense.last'
 
-export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; defaultEntity?: string }) {
+export type QuickMode = 'expense' | 'mileage' | 'trip'
+
+export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }: { onClose: () => void; defaultEntity?: string; initialMode?: QuickMode }) {
   const accounts = useFinancialAccounts()
   const entities = useEntities()
   const save = useManualExpense()
   const last = JSON.parse(localStorage.getItem(LAST) ?? '{}') as { account?: string; entity?: string }
   const [f, setF] = useState({ date: today(), amount: '', description: '', account: last.account ?? '' })
   const [v, setV] = useState<ExpenseFieldValues>({ entity: defaultEntity ?? last.entity ?? '', expenseAccount: '', product: '', vendor: '', ownerTreatment: '' })
-  const [mode, setMode] = useState<'expense' | 'trip'>('expense')
+  const [mode, setMode] = useState<QuickMode>(initialMode)
   const [amountError, setAmountError] = useState('')
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
@@ -113,14 +115,15 @@ export function QuickExpense({ onClose, defaultEntity }: { onClose: () => void; 
   }
 
   return (
-    <Dialog open title={mode === 'trip' ? 'Log a vehicle trip' : 'Add an expense'} onClose={onClose}>
+    <Dialog open wide={mode === 'trip'} title={mode === 'trip' ? 'Log a trip' : mode === 'mileage' ? 'Log mileage' : 'Add an expense'} onClose={onClose}>
       <div className="mb-4 flex w-fit gap-1 rounded-xl bg-stone-100 p-1 text-sm">
-        {([['expense', 'Expense'], ['trip', 'Personal vehicle trip']] as const).map(([k, label]) => (
+        {([['expense', 'Expense'], ['mileage', 'Mileage'], ['trip', 'Trip']] as const).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setMode(k)}
             className={`rounded-lg px-4 py-1.5 ${mode === k ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{label}</button>
         ))}
       </div>
-      {mode === 'trip' ? <TripForm defaultEntity={defaultEntity ?? (last.entity !== SHARED ? last.entity : undefined)} onDone={onClose} onCancel={onClose} /> :
+      {mode === 'trip' ? <TripBuilder defaultEntity={defaultEntity ?? (last.entity !== SHARED ? last.entity : undefined)} onDone={onClose} onCancel={onClose} /> :
+       mode === 'mileage' ? <MileageForm defaultEntity={defaultEntity ?? (last.entity !== SHARED ? last.entity : undefined)} onDone={onClose} onCancel={onClose} /> :
       <form onSubmit={submit} className="space-y-4">
         <ReceiptPicker file={receipt} onFile={setReceipt} onGuess={(g: ReceiptGuess) => {
           setF((x) => ({ ...x, amount: g.total ?? x.amount, date: g.date ?? x.date, description: x.description || g.vendor }))

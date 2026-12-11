@@ -295,11 +295,26 @@ export async function resolvePayFrom(value: string, accounts: FinancialAccount[]
 
 export type MileageRate = { year: number; rate_tenth_cents: number; source: string | null }
 export type TripLeg = { from: string; to: string; miles_tenths: number }
-export type TripDay = { date: string; legs: TripLeg[]; miles_tenths: number; rate_tenth_cents: number; amount_minor: number }
+export type TripDay = { date: string; legs: TripLeg[]; miles_tenths: number; rate_tenth_cents: number; amount_minor: number; expense_detail_id: string }
+export type TripCostKind = 'flight' | 'lodging' | 'meal' | 'ground' | 'other'
+export type TripPlace = { city: string; region: string; country: string }
+export type TripCost = {
+  kind: TripCostKind; date: string; amount_minor: number; vendor: string | null; description: string
+  details: Record<string, string | boolean | undefined>; expense_detail_id: string; receipt_document_id: string | null; paid_from: string | null
+}
+export type TravelMode = 'drive' | 'fly' | 'other'
 export type Trip = {
-  id: string; entity_id: string; start_date: string; end_date: string; purpose: string
+  id: string; entity_id: string; start_date: string; end_date: string; purpose: string; name: string | null
+  travel_mode: TravelMode; locations: TripPlace[]
   met_with: string | null; discussed: string | null; status: 'posted' | 'voided'
-  miles_tenths: number; amount_minor: number; days: TripDay[]
+  miles_tenths: number; amount_minor: number; days: TripDay[]; items: TripCost[]
+}
+export type TripInfo = {
+  name: string; purpose: string; start: string; end: string; mode: TravelMode; locations: TripPlace[]; met_with: string; discussed: string
+}
+export type TripCostInput = {
+  kind: TripCostKind; date: string; amount_minor: string; account: string; vendor: string | null; description: string
+  details: Record<string, string | boolean>; category_code?: string
 }
 export const useMileageRates = () =>
   useQuery({ queryKey: ['mileage_rates'], queryFn: () => unwrap<MileageRate[]>(db().from('mileage_rates').select('year, rate_tenth_cents, source').order('year', { ascending: false })) })
@@ -312,15 +327,20 @@ export function useSaveMileageRate() {
 }
 export const useTrips = (entityId: string) =>
   useQuery({ queryKey: ['expenses', 'trips', entityId], queryFn: () => unwrap<Trip[]>(db().from('trip_log').select('*').eq('entity_id', entityId).order('start_date', { ascending: false })) })
-export function useRecordTrip() {
+export function useSaveTrip() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { entity: string; start: string; end: string; purpose: string; metWith: string; discussed: string
-      days: { date: string; legs: TripLeg[] }[]; ownerTreatment: string }) =>
-      unwrap<string>(db().rpc('record_trip', {
-        p_entity: v.entity, p_start: v.start, p_end: v.end, p_purpose: v.purpose, p_days: v.days,
-        p_met_with: v.metWith || null, p_discussed: v.discussed || null, p_owner_treatment: v.ownerTreatment,
+    mutationFn: (v: { trip: string | null; entity: string; info: TripInfo; days: { date: string; legs: TripLeg[] }[]; items: TripCostInput[]; ownerTreatment: string }) =>
+      unwrap<{ trip: string; days: string[]; items: string[] }>(db().rpc('save_trip', {
+        p_trip: v.trip, p_entity: v.entity, p_info: v.info, p_days: v.days, p_items: v.items, p_owner_treatment: v.ownerTreatment,
       })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+export function useRemoveTripCost() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (detail: string) => unwrap(db().rpc('remove_trip_cost', { p_detail: detail })),
     onSuccess: () => invalidateSpending(qc),
   })
 }
