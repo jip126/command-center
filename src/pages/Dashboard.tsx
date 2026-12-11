@@ -6,6 +6,7 @@ import { isDebt, useExpenses, useFinancialAccounts } from '../modules/spending/a
 import { formationLabel, stageLabel } from '../modules/entities/types'
 import { Badge } from '../ui/kit'
 import { EstablishmentOverview } from '../modules/tasks/Establishment'
+import { SharedBillsSummary } from '../modules/spending/SharedBills'
 
 export function Dashboard() {
   const entities = useEntities()
@@ -38,6 +39,7 @@ export function Dashboard() {
           </Link>
         ))}
       </div>
+      {list.length > 1 && <SharedBillsSummary />}
       <EstablishmentOverview entities={list} />
       {list.length > 0 && (
         <>
