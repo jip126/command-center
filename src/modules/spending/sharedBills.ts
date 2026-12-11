@@ -5,7 +5,7 @@ import { allocate, type Cents } from '../../lib/money'
 export type SharedBill = {
   id: string; name: string; vendor: string | null; category_code: string; typical_amount_minor: number | null
   billing_frequency: string; next_due_date: string | null; paying_financial_account_id: string | null
-  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string
+  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string; tracked_since: string
   shared_bill_members: { entity_id: string; weight: number }[]
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
@@ -15,7 +15,9 @@ export const billKinds = [
   { code: '7410', label: 'Phone' },
   { code: '7420', label: 'Internet' },
   { code: '7430', label: 'AI tools' },
-  { code: '7440', label: 'Electricity, heating and air' },
+  { code: '7440', label: 'Electricity' },
+  { code: '7460', label: 'Heating' },
+  { code: '7470', label: 'Air conditioning' },
   { code: '7450', label: 'Water, sewer and trash' },
   { code: '7400', label: 'Office rent' },
   { code: '7490', label: 'Other utility' },
