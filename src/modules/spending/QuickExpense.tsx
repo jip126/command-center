@@ -115,9 +115,9 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   }
 
   return (
-    <Dialog open wide={mode === 'trip'} title={mode === 'trip' ? 'Log a trip' : mode === 'mileage' ? 'Log mileage' : 'Add an expense'} onClose={onClose}>
+    <Dialog open wide={mode === 'trip'} title={mode === 'trip' ? 'Log a long trip' : mode === 'mileage' ? 'Log a local trip' : 'Add an expense'} onClose={onClose}>
       <div className="mb-4 flex w-fit gap-1 rounded-xl bg-stone-100 p-1 text-sm">
-        {([['expense', 'Expense'], ['mileage', 'Mileage'], ['trip', 'Trip']] as const).map(([k, label]) => (
+        {([['expense', 'Expense'], ['mileage', 'Local trip'], ['trip', 'Long trip']] as const).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setMode(k)}
             className={`rounded-lg px-4 py-1.5 ${mode === k ? 'bg-card font-medium shadow-sm' : 'text-muted'}`}>{label}</button>
         ))}

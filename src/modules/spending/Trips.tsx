@@ -624,7 +624,7 @@ export function MileageForm({ defaultEntity, onDone, onCancel }: { defaultEntity
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Whose drive is this?">
+        <Field label="Whose trip is this?">
           <Select required value={f.entity} onChange={(e) => setF({ ...f, entity: e.target.value })}
             options={[['', 'Choose a business…'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
         </Field>
@@ -649,7 +649,7 @@ export function MileageForm({ defaultEntity, onDone, onCancel }: { defaultEntity
       <ErrorNote error={save.error} />
       <DialogFooter>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save mileage'}</Button>
+        <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save local trip'}</Button>
       </DialogFooter>
     </form>
   )
