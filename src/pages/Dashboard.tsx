@@ -7,6 +7,7 @@ import { formationLabel, stageLabel } from '../modules/entities/types'
 import { Badge } from '../ui/kit'
 import { EstablishmentOverview } from '../modules/tasks/Establishment'
 import { CodbAlert } from '../modules/spending/SharedBills'
+import { ProfitabilityOverview } from '../modules/spending/Profitability'
 
 export function Dashboard() {
   const entities = useEntities()
@@ -40,6 +41,7 @@ export function Dashboard() {
         ))}
       </div>
       <CodbAlert />
+      <ProfitabilityOverview entities={list} />
       <EstablishmentOverview entities={list} />
       {list.length > 0 && (
         <>

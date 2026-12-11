@@ -43,5 +43,8 @@ test('deposits are money in; logged expenses and uncategorized withdrawals are m
       ['out', 'possible_duplicate', 2500],
       ['out', 'unreviewed', 4000],
     ])
+
+    const monthly = (await q(`select month, in_minor::int as i, out_minor::int as o from cash_flow_monthly where entity_id = $1`, [alpha])).rows
+    expect(monthly).toEqual([{ month: '2026-12', i: 120000, o: 6500 }])
   })
 })
