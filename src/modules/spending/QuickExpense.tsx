@@ -145,7 +145,7 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
           <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
             Shared by {included.length === sharers.length ? 'all businesses' : included.map((e) => e.legal_name).join(', ') || 'no one yet'}.{' '}
             <button type="button" className="underline" onClick={() => setPicking(true)}>Change</button>
-            <span className="mt-1 block text-xs text-muted">A bill that repeats, like phone, internet or rent? <a className="underline" href="/shared-bills">Set it up as a shared bill</a> and record each payment in one step.</span>
+            <span className="mt-1 block text-xs text-muted">A monthly bill like electricity, internet, phone or rent? Log it under <a className="underline" href="/codb">CODB</a> instead, so missing months get flagged.</span>
             {shareProblem && <span className="block text-problem">{shareProblem}</span>}
           </p>
         )}

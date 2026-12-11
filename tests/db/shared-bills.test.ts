@@ -100,6 +100,29 @@ test('a due shared bill raises a notification', async () => {
     await q(`insert into shared_bills (name, category_code, next_due_date) values ('Trash pickup', '7450', current_date + 2)`)
     await q('select refresh_notifications()')
     const n = (await q(`select title, link from notifications where kind = 'shared_bill'`)).rows
-    expect(n.some((r) => String(r.title).startsWith('Trash pickup due') && r.link === '/shared-bills')).toBe(true)
+    expect(n.some((r) => String(r.title).startsWith('Trash pickup due') && r.link === '/codb')).toBe(true)
+  })
+})
+
+test('CODB: a payment is logged against its month, and a missing or unattached bill raises an alert', async () => {
+  const bill = await asCommit(db, owner, async (q) => {
+    const b = await makeBill(q, { code: '7440', due: null })
+    await q(`update shared_bills set name = 'Electricity', created_at = now() - interval '3 months' where id = $1`, [b])
+    return b
+  })
+  await as(db, owner, async (q) => {
+    await q('select refresh_notifications()')
+    const n = (await q(`select title from notifications where kind = 'codb_missing'`)).rows.map((r) => String(r.title))
+    expect(n.some((t) => t.startsWith('Electricity:') && t.endsWith('bill not logged'))).toBe(true)
+  })
+  await as(db, owner, async (q) => {
+    const last = (await q(`select (date_trunc('month', current_date) - interval '1 month')::date::text as m`)).rows[0].m
+    const pay = (await q(`select pay_shared_bill($1, current_date - 5, 9000, null, 'due_to_owner', $2::date + 9) as id`, [bill, last])).rows[0].id
+    const s = (await q('select period_month::text as m, has_bill from shared_bill_payment_status where payment_id = $1', [pay])).rows[0]
+    expect(s).toEqual({ m: last, has_bill: false })
+    await q('select refresh_notifications()')
+    const n = (await q(`select kind, title from notifications where kind like 'codb%'`)).rows.map((r) => `${r.kind} ${r.title}`)
+    expect(n.some((t) => t.startsWith('codb_missing Electricity'))).toBe(false)
+    expect(n.some((t) => t.startsWith('codb_attach Electricity: attach the'))).toBe(true)
   })
 })
