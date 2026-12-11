@@ -41,6 +41,9 @@ export function FinancialAccounts() {
   const shown = (entities.data ?? []).filter((e) => !businessId || e.id === businessId)
   const personal = active.filter((a) => a.ownership === 'personal')
   const props = { gapOf, onEdit: setEditing, onImport: setImporting }
+  // One business card (held by one business) is shared by all of them.
+  const sharedCard = active.find((a) => a.ownership === 'business' && a.account_type === 'credit_card')
+  const holderName = entities.data?.find((e) => e.id === sharedCard?.entity_id)?.legal_name ?? ''
 
   const cash = sum(active.filter((a) => a.ownership === 'business' && !isDebt(a.account_type)).map((a) => big(a.current_balance_minor) ?? 0n))
   const debt = sum(active.filter((a) => a.ownership === 'business' && isDebt(a.account_type)).map((a) => big(a.current_balance_minor) ?? 0n))
@@ -60,7 +63,8 @@ export function FinancialAccounts() {
       {accounts.isLoading ? <p className="text-muted">Loading…</p> : (
         <div className={businessId ? "space-y-8" : "space-y-3"}>
           {shown.map((e) => (
-            <BusinessAccounts key={e.id} entity={e} accounts={active.filter((a) => a.entity_id === e.id)} showName={!businessId} {...props} />
+            <BusinessAccounts key={e.id} entity={e} accounts={active.filter((a) => a.entity_id === e.id)} showName={!businessId}
+              sharedCard={sharedCard ? { card: sharedCard, holder: holderName } : undefined} {...props} />
           ))}
           {!businessId && personal.length > 0 && (
             <Card title="Personal accounts used for business costs">
@@ -86,11 +90,14 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'go
 
 type RowProps = { gapOf: (id: string) => string[]; onEdit: (a: Partial<FinancialAccount>) => void; onImport: (a: FinancialAccount) => void }
 
-function BusinessAccounts({ entity, accounts, showName, ...props }: RowProps & { entity: LegalEntity; accounts: FinancialAccount[]; showName: boolean }) {
+function BusinessAccounts({ entity, accounts, showName, sharedCard, ...props }: RowProps & {
+  entity: LegalEntity; accounts: FinancialAccount[]; showName: boolean; sharedCard?: { card: FinancialAccount; holder: string }
+}) {
   const setDebt = useSetDebtStatus()
   const debts = accounts.filter((a) => a.account_type === 'loan' || a.account_type === 'line_of_credit')
   const add = (type: string) => props.onEdit({ entity_id: entity.id, ownership: 'business', account_type: type })
-  const needs = sections.filter((s) => s.required && !accounts.some((a) => s.types.includes(a.account_type))).length
+  const covered = (s: Section) => s.key === 'cards' && !!sharedCard
+  const needs = sections.filter((s) => s.required && !covered(s) && !accounts.some((a) => s.types.includes(a.account_type))).length
     + (entity.debt_status === 'unknown' && debts.length === 0 ? 1 : 0)
     + accounts.filter((a) => props.gapOf(a.id).length > 0).length
 
@@ -120,9 +127,18 @@ function BusinessAccounts({ entity, accounts, showName, ...props }: RowProps & {
           if (!s.required && list.length === 0) return null
           return (
             <Card key={s.key} title={s.title} actions={<Button variant="quiet" onClick={() => add(s.addType)}>Add</Button>}>
-              {list.length === 0
+              {list.length === 0 && covered(s) && sharedCard
+                ? <p className="mt-1 text-sm text-muted">
+                    Uses the shared business card, {sharedCard.card.nickname}{sharedCard.card.mask && ` ··${sharedCard.card.mask}`} ({sharedCard.holder}).
+                    Its purchases are assigned under <Link className="text-accent" to="/pattin-holdings">Pattin Holdings</Link>.
+                  </p>
+                : list.length === 0
                 ? <Callout title={s.emptyTitle} text={s.emptyText} action={<Button variant="secondary" onClick={() => add(s.addType)}>Add {s.title.toLowerCase().replace(/s$/, '')}</Button>} />
-                : <AccountRows accounts={list} {...props} />}
+                : <>
+                    <AccountRows accounts={list} {...props} />
+                    {s.key === 'cards' && <p className="mt-2 text-xs text-muted">Shared by every business. Assign its purchases under{' '}
+                      <Link className="text-accent" to="/pattin-holdings">Pattin Holdings</Link>.</p>}
+                  </>}
             </Card>
           )
         })}

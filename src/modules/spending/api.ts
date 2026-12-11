@@ -374,3 +374,43 @@ export const useCashFlowMonthly = () =>
     queryKey: ['transactions', 'cash_flow_monthly'],
     queryFn: () => unwrap<CashFlowMonth[]>(db().from('cash_flow_monthly').select('*').order('month')),
   })
+
+// ---------------------------------------------------------------------------
+// Shared business card: purchases routed as shared (Pattin Holdings) or to one business.
+// ---------------------------------------------------------------------------
+export type CardPurchase = {
+  id: string; financial_account_id: string; card_entity_id: string; source: string; transaction_date: string
+  amount_minor: number; description: string; payee: string | null; review_status: string
+  routed_to: 'shared' | 'business' | null; routed_at: string | null; card_nickname: string; card_mask: string | null
+  suggested_code: string | null; possible_duplicate: boolean
+}
+
+export const useCardPurchases = () =>
+  useQuery({
+    queryKey: ['transactions', 'card_purchases'],
+    queryFn: () => unwrap<CardPurchase[]>(db().from('card_purchases').select('*')
+      .order('transaction_date', { ascending: false }).limit(1000)),
+  })
+
+export const isCardPurchase = (t: { amount_minor: number; financial_account_id: string; status: string }, accounts: FinancialAccount[]) =>
+  t.amount_minor < 0 && t.status === 'posted' &&
+  accounts.some((a) => a.id === t.financial_account_id && a.ownership === 'business' && a.account_type === 'credit_card')
+
+export function useAddCardPurchase() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { account: string; date: string; amountMinor: bigint; description: string; payee?: string | null }) =>
+      unwrap<string>(db().rpc('add_card_purchase', {
+        p_account: v.account, p_date: v.date, p_amount_minor: v.amountMinor.toString(), p_description: v.description,
+        p_payee: v.payee ?? null,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+
+export const routeCardPurchase = (v: { transaction: string; target: string; code: string; vendor?: string | null }) =>
+  unwrap<string[]>(db().rpc('route_card_purchase', {
+    p_transaction: v.transaction, p_target: v.target, p_code: v.code, p_vendor: v.vendor ?? null,
+  }))
+
+export const markSharedExpense = (details: string[]) => unwrap(db().rpc('mark_shared_expense', { p_details: details }))

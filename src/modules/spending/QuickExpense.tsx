@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { today } from '../../lib/dates'
 import { Button, Dialog, DialogFooter, ErrorNote, Field, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
+import { markSharedExpense, isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
@@ -103,8 +103,10 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
         : await unwrap<string[]>(db().rpc('record_split_expense', {
             p_account: account, p_date: f.date, p_description: description, p_lines: lines,
             p_vendor: v.vendor.trim() || null, p_owner_treatment: owner }))
+      // Listed under Pattin Holdings with the other shared costs.
+      try { await markSharedExpense(ids) } catch { /* the expense is saved either way */ }
       localStorage.setItem(LAST, JSON.stringify({ account: f.account, entity: SHARED }))
-      for (const k of ['transactions', 'expenses', 'financial_accounts', 'tasks']) void qc.invalidateQueries({ queryKey: [k] })
+      for (const k of ['transactions', 'expenses', 'financial_accounts', 'tasks', 'shared_expenses']) void qc.invalidateQueries({ queryKey: [k] })
       if (receipt) {
         try {
           for (const [i, l] of lines.entries()) await saveReceipt(l.entity, ids[i], receipt, `Receipt: ${v.vendor.trim() || description}`, f.date)
