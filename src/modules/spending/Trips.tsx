@@ -38,7 +38,7 @@ const cents = (s: string) => { try { const c = parseMoney(s); return c > 0n ? c 
 
 const modeLabel: Record<TravelMode, string> = { drive: 'Driving', fly: 'Flying', other: 'Other travel' }
 const kindLabel: Record<TripCostKind, string> = { flight: 'Flight', lodging: 'Lodging', meal: 'Meal', ground: 'Getting around', other: 'Other' }
-const groundTypes = [['rental', 'Rental car'], ['fuel', 'Fuel, parking or tolls'], ['rideshare', 'Taxi, rideshare or transit']] as const
+const groundTypes = [['rental', 'Rental car'], ['fuel', 'Fuel for the rental car'], ['parking', 'Parking or tolls'], ['rideshare', 'Taxi, rideshare or transit']] as const
 
 const placeLabel = (p: TripPlace) => [p.city, p.region, p.country].map((x) => x?.trim()).filter(Boolean).join(', ')
 const tripTitle = (t: Pick<Trip, 'name' | 'purpose'>) => t.name || t.purpose
@@ -69,7 +69,13 @@ function describe(c: CostDraft): string {
       return `Lodging${str(d, 'city') ? ` in ${str(d, 'city')}` : ''}${n ? ` (${n} night${n === 1 ? '' : 's'})` : ''}`
     }
     case 'meal': return `Meal${str(d, 'who') ? ` with ${str(d, 'who')}` : ''}`
-    case 'ground': return groundTypes.find(([k]) => k === d.type)?.[1] ?? 'Getting around'
+    case 'ground': {
+      if (d.type === 'rental') {
+        const n = nightsBetween(str(d, 'pick_up'), str(d, 'drop_off'))
+        return `Rental car${n ? ` (${n} day${n === 1 ? '' : 's'})` : ''}`
+      }
+      return groundTypes.find(([k]) => k === d.type)?.[1] ?? 'Getting around'
+    }
     default: return c.description.trim() || 'Other trip cost'
   }
 }
@@ -107,6 +113,7 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
   const [payWith, setPayWith] = useState(PAY_DEFAULT())
   const [days, setDays] = useState<DayDraft[]>([])
   const [costs, setCosts] = useState<CostDraft[]>([])
+  const [rental, setRental] = useState<'yes' | 'no' | null>(null)
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -147,14 +154,14 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
     const prefOut = (a: string, b: string) => (b > a ? b : addDays(a, 1))
     const move = (v: string, field = '') => {
       if (field === 'returns') return v === prefEnd(was.start, was.end) ? prefEnd(start, end) : v
-      if (field === 'check_out') return v === prefOut(was.start, was.end) ? prefOut(start, end) : v
+      if (field === 'check_out' || field === 'drop_off') return v === prefOut(was.start, was.end) ? prefOut(start, end) : v
       if (v === was.start) return start
       if (was.end !== was.start && v === was.end) return end
       return v
     }
     setDays(days.map((d) => ({ ...d, date: move(d.date) })))
     setCosts(costs.map((c) => ({
-      ...c, date: c.kind === 'flight' ? c.date : move(c.date, c.kind === 'lodging' ? 'check_out' : ''),
+      ...c, date: c.kind === 'flight' ? c.date : move(c.date, c.kind === 'lodging' || (c.kind === 'ground' && (c.details.type === 'rental' || c.details.type === 'fuel')) ? 'check_out' : ''),
       details: Object.fromEntries(Object.entries(c.details).map(([k, v]) => [k, typeof v === 'string' && (v || k === 'returns') ? move(v, k) : v])),
     })))
     // A drive that now spans several days gets its last day too.
@@ -166,6 +173,14 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
     localStorage.setItem(PAY_KEY, v)
   }
   const addCost = (kind: TripCostKind) => setCosts([...costs, newCost(kind, f.start, f.end, payWith)])
+  const addRental = () => {
+    const end = f.end > f.start ? f.end : addDays(f.start, 1)
+    const car = newCost('ground', f.start, f.end, payWith)
+    const gas = newCost('ground', f.start, f.end, payWith)
+    setCosts([...costs, { ...car, date: end, details: { type: 'rental', pick_up: f.start, drop_off: end } }, { ...gas, date: end, details: { type: 'fuel' } }])
+    setRental('yes')
+  }
+  const hasRental = costs.some((c) => c.kind === 'ground' && c.details.type === 'rental') || !!trip?.items.some((c) => c.kind === 'ground' && c.details?.type === 'rental')
   const setCost = (k: number, patch: Partial<CostDraft>) => setCosts(costs.map((c) => (c.key === k ? { ...c, ...patch } : c)))
   const addDay = () => {
     const last = days[days.length - 1]
@@ -329,7 +344,16 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
       <Section title="Lodging" add={['+ Add a stay', () => addCost('lodging')]}>{costRows('lodging')}</Section>
       <Section title="Meals" add={['+ Add a meal', () => addCost('meal')]}>{costRows('meal')}</Section>
       <Section title="Getting around" hint="Rental cars, fuel, parking, tolls, taxis, rideshare and transit."
-        add={['+ Add', () => addCost('ground')]}>{costRows('ground')}</Section>
+        add={['+ Add', () => addCost('ground')]}>
+        {mode === 'fly' && rental === null && !hasRental && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg bg-accent-soft px-3 py-2 text-sm">
+            <span className="flex-1 font-medium text-accent">Will you rent a car on this trip?</span>
+            <Button type="button" onClick={addRental}>Yes, add the rental and its gas</Button>
+            <Button type="button" variant="secondary" onClick={() => setRental('no')}>No</Button>
+          </div>
+        )}
+        {costRows('ground')}
+      </Section>
       <Section title="Other costs" hint="Baggage fees, conference passes, wifi, anything else on the trip."
         add={['+ Add', () => addCost('other')]}>{costRows('other')}</Section>
       {((mode !== 'fly' && flights.length === 0) || (mode !== 'drive' && days.length === 0)) && (
@@ -434,9 +458,10 @@ function CostRow({ c, payOptions, onChange, onRemove }: {
           <Field label="What">
             <Select value={str(d, 'type')} onChange={(e) => set('type', e.target.value)} options={groundTypes} />
           </Field>
-          {vendor('Company', 'Hertz, Uber, airport parking…')}
-          {amount('Amount')}
-          {charged('Date')}
+          {vendor(d.type === 'fuel' ? 'Station' : 'Company', d.type === 'rental' ? 'Hertz, Enterprise…' : d.type === 'fuel' ? 'Optional' : 'Uber, airport parking…')}
+          {amount(d.type === 'rental' ? 'Rental total' : d.type === 'fuel' ? 'Gas total' : 'Amount')}
+          {d.type === 'rental' && <>{txt('pick_up', 'Pick up', '', 'date')}{txt('drop_off', 'Drop off', '', 'date')}</>}
+          {charged(d.type === 'rental' || d.type === 'fuel' ? 'Charged on' : 'Date')}
         </>}
         {c.kind === 'other' && <>
           <Field label="What"><Input value={c.description} placeholder="Conference pass" onChange={(e) => onChange({ description: e.target.value })} /></Field>
