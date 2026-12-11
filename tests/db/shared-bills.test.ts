@@ -35,7 +35,8 @@ async function makeBill(q: (s: string, p?: unknown[]) => Promise<{ rows: Record<
 test('every business gets the utilities and rent categories', async () => {
   const names = (await db.admin.query(`select name from accounts where entity_id = $1 and code between '7400' and '7499' order by code`, [alpha])).rows.map((r) => r.name)
   expect(names).toEqual(['Rent: office or workspace', 'Utilities: phone', 'Utilities: internet', 'Utilities: AI tools and services',
-    'Utilities: electricity, heating and air', 'Utilities: water, sewer and trash', 'Utilities: other'])
+    'Utilities: electricity', 'Utilities: water, sewer and trash', 'Utilities: heating (gas, oil or propane)',
+    'Utilities: air conditioning and HVAC service', 'Utilities: other'])
 })
 
 test('paying a shared bill splits it evenly to the cent, posts each share as a utility, and moves the due date on', async () => {
@@ -107,7 +108,7 @@ test('a due shared bill raises a notification', async () => {
 test('CODB: a payment is logged against its month, and a missing or unattached bill raises an alert', async () => {
   const bill = await asCommit(db, owner, async (q) => {
     const b = await makeBill(q, { code: '7440', due: null })
-    await q(`update shared_bills set name = 'Electricity', created_at = now() - interval '3 months' where id = $1`, [b])
+    await q(`update shared_bills set name = 'Electricity', tracked_since = date_trunc('month', now() - interval '3 months') where id = $1`, [b])
     return b
   })
   await as(db, owner, async (q) => {

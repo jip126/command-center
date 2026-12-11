@@ -39,7 +39,7 @@ describe('Chart of accounts', () => {
   test('every new entity gets its own starter chart', async () => {
     const n = await as(db, owner, async (q) =>
       (await q('select count(*)::int as n from accounts where entity_id = $1', [entity])).rows[0].n)
-    expect(n).toBe(49)
+    expect(n).toBe(51)
   })
 
   test('amount columns are integers, never floating point', async () => {

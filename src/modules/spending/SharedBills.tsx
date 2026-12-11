@@ -8,6 +8,7 @@ import { byBusinessName } from '../entities/types'
 import { saveReceipt, MAX_BYTES } from '../documents/api'
 import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts } from './api'
 import { ReceiptPicker } from './ReceiptPicker'
+import { parseBill } from './bill'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, sharesOf, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
@@ -24,12 +25,23 @@ function lastMonths(n: number): string[] {
   const now = new Date()
   return Array.from({ length: n }, (_, i) => ymd(new Date(now.getFullYear(), now.getMonth() - (n - 1 - i), 1)))
 }
+/** Months shown on CODB: from the earliest month any item is tracked from (at least 6, at most 24), to this month. */
+function codbMonths(bills: SharedBill[] | undefined): string[] {
+  const earliest = (bills ?? []).filter((b) => b.status !== 'ended').map((b) => b.tracked_since).sort()[0]
+  const all = lastMonths(24)
+  const from = earliest ? all.findIndex((m) => m >= earliest) : -1
+  return all.slice(Math.min(from < 0 ? 18 : from, 18))
+}
+/** Default "track from" month for a new item: March 2026 (Patrick is catching up from there), or 12 months back at most. */
+const defaultTrackFrom = () => { const back = lastMonths(12)[0]; return (back > '2026-03-01' ? back : '2026-03-01').slice(0, 7) }
+/** When a past bill was probably paid: its due date if that has passed, else today. */
+const paidDateGuess = (due: string | null) => (due && due <= today() ? due : today())
 const monthLabel = (m: string, withYear = false) =>
   new Date(`${m}T12:00:00`).toLocaleDateString('en-US', withYear ? { month: 'long', year: 'numeric' } : { month: 'short' })
 
 type Need = { bill: SharedBill; month: string; kind: 'missing' | 'attach'; payments: SharedBillPayment[] }
 
-const startMonth = (b: SharedBill) => `${(b.created_at ?? '').slice(0, 7)}-01`
+const startMonth = (b: SharedBill) => b.tracked_since
 
 /** Months that need attention once they are over: no bill logged (monthly items), or logged without the bill attached. */
 function codbNeeds(active: SharedBill[], payments: SharedBillPayment[], months: string[]): Need[] {
@@ -45,7 +57,7 @@ function codbNeeds(active: SharedBill[], payments: SharedBillPayment[], months: 
 export function Codb() {
   const bills = useSharedBills()
   const entities = useEntities()
-  const months = lastMonths(6)
+  const months = codbMonths(bills.data)
   const thisMonth = months[months.length - 1]
   const payments = useSharedBillPayments(months[0])
   const [editing, setEditing] = useState<Partial<SharedBill> | null>(null)
@@ -53,6 +65,7 @@ export function Codb() {
   const [attaching, setAttaching] = useState<Need | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  const [uploading, setUploading] = useState<SharedBill | null>(null)
   const list = (bills.data ?? []).filter((b) => showEnded || b.status !== 'ended')
   const active = list.filter((b) => b.status === 'active')
   const monthly = sum(active.filter((b) => b.typical_amount_minor).map((b) => monthlyOf(BigInt(b.typical_amount_minor!), b.billing_frequency)))
@@ -83,13 +96,14 @@ export function Codb() {
         <div className="mb-4 rounded-2xl border border-attention/30 bg-attention-soft px-5 py-3 text-sm">
           <p className="font-medium text-attention">{needs.length === 1 ? '1 bill needs' : `${needs.length} bills need`} attention</p>
           <ul className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
-            {needs.map((n) => (
+            {needs.slice(0, 12).map((n) => (
               <li key={`${n.bill.id}${n.month}`}>
                 <button type="button" className="underline" onClick={() => n.kind === 'missing' ? setPaying({ bill: n.bill, period: n.month }) : setAttaching(n)}>
                   {n.bill.name}, {monthLabel(n.month, true)}: {n.kind === 'missing' ? 'not logged' : 'bill not attached'}
                 </button>
               </li>
             ))}
+            {needs.length > 12 && <li className="text-muted">and {needs.length - 12} more in the grid below</li>}
           </ul>
         </div>
       )}
@@ -99,15 +113,14 @@ export function Codb() {
             <thead>
               <tr className="border-b border-line text-left text-muted">
                 <th className="py-2 pr-3 font-medium">Item</th>
-                {months.map((m, i) => <th key={m} className="px-2 py-2 text-right font-medium">{monthLabel(m)}{i === 0 || m.slice(5, 7) === '01' ? ` ${m.slice(0, 4)}` : ''}</th>)}
-                <th />
+                {months.map((m, i) => <th key={m} className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{monthLabel(m)}{i === 0 || m.slice(5, 7) === '01' ? ` ${m.slice(0, 4)}` : ''}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {list.map((b) => (
                 <Fragment key={b.id}>
                   <tr className={b.status !== 'active' ? 'opacity-60' : ''}>
-                    <td className="py-2.5 pr-3 align-top">
+                    <td className="min-w-56 py-2.5 pr-3 align-top">
                       <span className="font-medium">{b.name}</span>
                       {b.status !== 'active' && <span className="ml-2"><Badge tone="neutral">{statusLabel[b.status]}</Badge></span>}
                       <div className="text-xs text-muted">
@@ -115,12 +128,18 @@ export function Codb() {
                           billFrequencies.find(([k]) => k === b.billing_frequency)?.[1].toLowerCase()].filter(Boolean).join(' · ')}
                       </div>
                       <div className="text-xs text-muted">{sharedBy(b)}</div>
+                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        {b.status !== 'ended' && <button type="button" className="font-medium text-accent" onClick={() => setPaying({ bill: b, period: thisMonth })}>Log a bill</button>}
+                        {b.status !== 'ended' && <button type="button" className="font-medium text-accent" onClick={() => setUploading(b)}>Upload bills</button>}
+                        <button type="button" className="text-muted hover:text-ink" onClick={() => setEditing(b)}>Edit</button>
+                        <button type="button" className="text-muted hover:text-ink" onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? 'Hide history' : 'History'}</button>
+                      </div>
                     </td>
                     {months.map((m) => {
                       const ps = paid(b, m)
                       const missing = b.status === 'active' && b.billing_frequency === 'monthly' && m < thisMonth && m >= startMonth(b)
                       return (
-                        <td key={m} className="px-2 py-2.5 text-right align-top">
+                        <td key={m} className="whitespace-nowrap px-1.5 py-2.5 text-right align-top">
                           {ps.length ? (
                             <div>
                               <span className="tabular">{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</span>
@@ -138,20 +157,14 @@ export function Codb() {
                         </td>
                       )
                     })}
-                    <td className="whitespace-nowrap py-2 pl-2 text-right align-top">
-                      {b.status !== 'ended' && <Button onClick={() => setPaying({ bill: b, period: thisMonth })}>Log bill</Button>}
-                      <Button variant="quiet" onClick={() => setEditing(b)}>Edit</Button>
-                      <Button variant="quiet" onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? 'Hide' : 'History'}</Button>
-                    </td>
                   </tr>
-                  {open === b.id && <tr><td colSpan={months.length + 2} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} /></td></tr>}
+                  {open === b.id && <tr><td colSpan={months.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} /></td></tr>}
                 </Fragment>
               ))}
               {!bills.isLoading && untracked.map((k) => (
                 <tr key={k.code} className="text-muted">
                   <td className="py-2.5 pr-3">{k.label}<div className="text-xs">Not tracked yet</div></td>
-                  <td colSpan={months.length} />
-                  <td className="py-2 pl-2 text-right">
+                  <td colSpan={months.length} className="py-2 text-right">
                     <Button variant="secondary" onClick={() => setEditing({ name: k.label, category_code: k.code })}>Start tracking</Button>
                   </td>
                 </tr>
@@ -167,6 +180,7 @@ export function Codb() {
       {editing && <BillForm initial={editing} onClose={() => setEditing(null)} />}
       {paying && <PayBill bill={paying.bill} period={paying.period} onClose={() => setPaying(null)} />}
       {attaching && <AttachBill need={attaching} onClose={() => setAttaching(null)} />}
+      {uploading && <UploadBills bill={uploading} onClose={() => setUploading(null)} />}
     </div>
   )
 }
@@ -289,6 +303,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
     amount: initial.typical_amount_minor ? toDecimal(BigInt(initial.typical_amount_minor)) : '',
     billing_frequency: initial.billing_frequency ?? 'monthly', next_due_date: initial.next_due_date ?? '',
     account: initial.paying_financial_account_id ?? '', status: initial.status ?? 'active', notes: initial.notes ?? '',
+    tracked_since: (initial.tracked_since ?? '').slice(0, 7) || defaultTrackFrom(),
   })
   const [method, setMethod] = useState<'equal' | 'percent'>(initial.split_method ?? 'equal')
   const [members, setMembers] = useState(initial.shared_bill_members?.map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
@@ -309,7 +324,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
     await save.mutateAsync({
       id: initial.id, name: f.name.trim(), vendor: f.vendor.trim() || null, category_code: f.category_code,
       typical_amount_minor: amount == null ? null : (amount.toString() as unknown as number), billing_frequency: f.billing_frequency,
-      next_due_date: f.next_due_date || null, paying_financial_account_id: account, split_method: method,
+      next_due_date: f.next_due_date || null, paying_financial_account_id: account, split_method: method, tracked_since: `${f.tracked_since}-01`,
       status: f.status as SharedBill['status'], notes: f.notes.trim() || null, members,
     })
     onClose()
@@ -334,6 +349,9 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
             <Input inputMode="decimal" className="tabular" placeholder="0.00" value={f.amount} onChange={(e) => up({ amount: e.target.value })} />
           </Field>
           <Field label="Billed"><Select value={f.billing_frequency} onChange={(e) => up({ billing_frequency: e.target.value })} options={billFrequencies} /></Field>
+          <Field label="Track bills from" hint="Months from here on are flagged if no bill is logged">
+            <Input type="month" required value={f.tracked_since} onChange={(e) => up({ tracked_since: e.target.value })} />
+          </Field>
           <Field label="Next due"><Input type="date" value={f.next_due_date} onChange={(e) => up({ next_due_date: e.target.value })} /></Field>
           <Field label="Usually paid from">
             <Select value={f.account} onChange={(e) => up({ account: e.target.value })}
@@ -398,11 +416,14 @@ function PayBill({ bill, period, onClose }: { bill: SharedBill; period: string; 
   return (
     <Dialog open title={`Log the ${bill.name} bill`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
+          const g = parseBill(text)
+          setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ?? x.month, date: g.month ? paidDateGuess(g.dueDate) : x.date }))
+        }} />
+        {!receipt && <p className="-mt-2 text-xs text-muted">The amount and month are read from the bill. Check them before saving.</p>}
         <Field label="Bill for" hint="The month this bill covers">
           <Input type="month" required value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} />
         </Field>
-        <ReceiptPicker file={receipt} onFile={setReceipt} onGuess={(g) => setF((x) => ({ ...x, amount: g.total ?? x.amount, date: g.date ?? x.date }))} />
-        {!receipt && <p className="-mt-2 text-xs text-muted">Attach the bill so the month counts as complete. You can also attach it later.</p>}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Amount paid"><Input required autoFocus inputMode="decimal" className="tabular" placeholder="0.00" value={f.amount}
             onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
@@ -484,7 +505,7 @@ export function BusinessSharedBills({ entityId }: { entityId: string }) {
 /** Dashboard strip, shown only when a CODB bill needs attention. */
 export function CodbAlert() {
   const bills = useSharedBills()
-  const months = lastMonths(6)
+  const months = codbMonths(bills.data)
   const payments = useSharedBillPayments(months[0])
   if (!bills.data || !payments.data) return null
   const needs = codbNeeds(bills.data.filter((b) => b.status === 'active'), payments.data, months)
@@ -494,5 +515,114 @@ export function CodbAlert() {
       <span className="font-medium text-attention">CODB: {needs.length === 1 ? '1 bill needs' : `${needs.length} bills need`} attention</span>
       <span>{needs.slice(0, 4).map((n) => `${n.bill.name} ${monthLabel(n.month)} ${n.kind === 'missing' ? 'not logged' : 'not attached'}`).join(', ')}{needs.length > 4 ? '…' : ''}</span>
     </Link>
+  )
+}
+
+type BatchRow = { key: string; file: File; status: 'reading' | 'ready' | 'saved' | 'failed'; month: string; amount: string; date: string; error?: string }
+
+/** Upload several bills for one item at once: each is read on this device, matched to its month, and logged with the bill attached. */
+function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void }) {
+  const accounts = useFinancialAccounts()
+  const pay = usePaySharedBill()
+  const existing = useSharedBillPayments('2000-01-01')
+  const [rows, setRows] = useState<BatchRow[]>([])
+  const [account, setAccount] = useState(bill.paying_financial_account_id ?? '')
+  const [owner, setOwner] = useState<'' | 'contribution' | 'due_to_owner'>('')
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState<unknown>(null)
+  const payer = isPersonalChoice(account) ? { ownership: 'personal' } : accounts.data?.find((a) => a.id === account)
+  const personal = payer?.ownership === 'personal'
+  const patch = (key: string, p: Partial<BatchRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
+  const logged = (month: string) => (existing.data ?? []).some((p) => p.bill_id === bill.id && p.period_month === `${month}-01`)
+
+  async function add(files: FileList | null) {
+    const picked = [...(files ?? [])].filter((f) => f.size <= MAX_BYTES)
+    const fresh = picked.map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, status: 'reading' as const, month: '', amount: '', date: today() }))
+    setRows((rs) => [...rs, ...fresh])
+    const { extractReceiptText } = await import('./ocr')
+    for (const r of fresh) {
+      try {
+        const g = parseBill(await extractReceiptText(r.file, () => {}, () => {}))
+        patch(r.key, { status: 'ready', month: g.month ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today() })
+      } catch {
+        patch(r.key, { status: 'ready', error: "Couldn't read this one. Fill in the month and amount." })
+      }
+    }
+  }
+
+  const todo = rows.filter((r) => r.status === 'ready')
+  const invalid = todo.some((r) => !/^\d{4}-\d{2}$/.test(r.month) || !tryCents(r.amount) || !r.date)
+
+  async function saveAll() {
+    setSaving(true); setProblem(null)
+    try {
+      const acct = await resolvePayFrom(account, accounts.data ?? [])
+      for (const r of [...todo].sort((a, b) => a.month.localeCompare(b.month))) {
+        try {
+          const { lines } = await pay.mutateAsync({ bill: bill.id, date: r.date, amountMinor: tryCents(r.amount)!, account: acct,
+            ownerTreatment: personal ? owner || null : null, period: `${r.month}-01` })
+          for (const l of lines) await saveReceipt(l.entity_id, l.id, r.file, `Bill: ${bill.name} ${monthLabel(`${r.month}-01`, true)}`, r.date)
+          patch(r.key, { status: 'saved', error: undefined })
+        } catch (err) { patch(r.key, { status: 'failed', error: (err as Error).message }) }
+      }
+    } catch (err) { setProblem(err) } finally { setSaving(false) }
+  }
+
+  const done = rows.length > 0 && rows.every((r) => r.status === 'saved')
+  return (
+    <Dialog open wide title={`Upload ${bill.name} bills`} onClose={onClose}>
+      <div className="space-y-4">
+        <label className="block cursor-pointer rounded-xl border border-dashed border-line bg-page p-4 text-sm hover:border-accent/50">
+          <span className="font-medium">Choose bills</span>
+          <span className="ml-2 text-muted">Pick as many as you like (photos or PDFs). Each one is read on this device for its amount and month.</span>
+          <input type="file" multiple accept="image/*,application/pdf" className="sr-only" onChange={(e) => { void add(e.target.files); e.target.value = '' }} />
+        </label>
+        {rows.length > 0 && (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-muted"><th className="py-1 font-medium">Bill</th><th className="font-medium">Month</th><th className="font-medium">Amount</th><th className="font-medium">Date paid</th><th /></tr></thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((r) => (
+                <tr key={r.key} className="align-top">
+                  <td className="max-w-48 truncate py-1.5 pr-2" title={r.file.name}>{r.file.name}
+                    {r.error && <div className="whitespace-normal text-xs text-attention">{r.error}</div>}
+                    {r.status === 'ready' && r.month && logged(r.month) && <div className="whitespace-normal text-xs text-attention">That month already has a bill logged; this adds another.</div>}
+                  </td>
+                  {r.status === 'reading' ? <td colSpan={3} className="py-1.5 text-muted">Reading…</td> : (
+                    <>
+                      <td className="py-1 pr-2"><Input type="month" aria-label="Month" value={r.month} disabled={r.status === 'saved'} onChange={(e) => patch(r.key, { month: e.target.value })} /></td>
+                      <td className="py-1 pr-2"><Input className="w-28 text-right tabular" inputMode="decimal" aria-label="Amount" value={r.amount} disabled={r.status === 'saved'} onChange={(e) => patch(r.key, { amount: e.target.value })} /></td>
+                      <td className="py-1 pr-2"><Input type="date" aria-label="Date paid" value={r.date} disabled={r.status === 'saved'} onChange={(e) => patch(r.key, { date: e.target.value })} /></td>
+                    </>
+                  )}
+                  <td className="py-1.5 text-right">
+                    {r.status === 'saved' ? <span className="text-good">Saved</span>
+                      : <button type="button" className="text-muted hover:text-ink" disabled={saving} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>Remove</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Paid from">
+            <Select required value={account} onChange={(e) => setAccount(e.target.value)}
+              options={[['', 'Choose…'], ...personalChoices, ...(accounts.data ?? []).filter((a) => a.is_active && !isAutoPersonal(a))
+                .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''}`] as const)]} />
+          </Field>
+          {personal && (
+            <Field label="Paid personally. How should each business record it?">
+              <Select required value={owner} onChange={(e) => setOwner(e.target.value as typeof owner)}
+                options={[['', 'Choose…'], ['contribution', 'Owner contribution'], ['due_to_owner', 'Owed back to me']]} />
+            </Field>
+          )}
+        </div>
+        <ErrorNote error={problem} />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={onClose}>{done ? 'Close' : 'Cancel'}</Button>
+        {!done && <Button type="button" disabled={saving || todo.length === 0 || invalid || !account || (personal && !owner)} onClick={() => void saveAll()}>
+          {saving ? 'Saving…' : `Save ${todo.length} bill${todo.length === 1 ? '' : 's'}`}</Button>}
+      </DialogFooter>
+    </Dialog>
   )
 }

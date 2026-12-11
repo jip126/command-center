@@ -3,7 +3,11 @@ import { formatBytes, MAX_BYTES } from '../documents/api'
 import { parseReceipt, type ReceiptGuess } from './receipt'
 
 /** Pick or photograph a receipt; reads it in the browser and suggests the amount, date and vendor. */
-export function ReceiptPicker({ file, onFile, onGuess }: { file: File | null; onFile: (f: File | null) => void; onGuess: (g: ReceiptGuess) => void }) {
+export function ReceiptPicker({ file, onFile, onGuess, onText, title = 'Scan a receipt' }: {
+  file: File | null; onFile: (f: File | null) => void; onGuess: (g: ReceiptGuess) => void
+  /** The raw text read from the file, for callers that parse it their own way (bills). */
+  onText?: (text: string) => void; title?: string
+}) {
   const [status, setStatus] = useState('')
   const [progress, setProgress] = useState(0)
   const [result, setResult] = useState<ReceiptGuess | null>(null)
@@ -26,6 +30,7 @@ export function ReceiptPicker({ file, onFile, onGuess }: { file: File | null; on
       const g = parseReceipt(text)
       setResult(g)
       onGuess(g)
+      onText?.(text)
     } catch {
       setError("Couldn't read this receipt automatically. Fill in the details below; the file will still be kept.")
     } finally {
@@ -49,7 +54,7 @@ export function ReceiptPicker({ file, onFile, onGuess }: { file: File | null; on
             </>
           ) : (
             <>
-              <p className="font-medium">Scan a receipt</p>
+              <p className="font-medium">{title}</p>
               <p className="text-muted">Photo, image or PDF. The details are read on this device and the receipt is kept on file.</p>
             </>
           )}
