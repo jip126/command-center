@@ -1,6 +1,7 @@
 -- CODB follow-up (Patrick 2026-12-11): electricity, heating and air become
 -- separate items, and each item has a "tracked since" month (gaps from then on
 -- are flagged), so past bills back to March 2026 can be logged and checked.
+-- (Renamed from 20261211005000, which another migration already used; safe to re-run.)
 
 update public.chart_template_accounts set name = 'Utilities: electricity'
  where template_code = 'small_business' and code = '7440';
@@ -22,7 +23,7 @@ select e.id, t.code, t.name, 'expense', t.subtype, e.base_currency
 update public.shared_bills set name = 'Electricity' where name = 'Electricity, heating and air';
 
 alter table public.shared_bills
-  add column tracked_since date not null default date_trunc('month', current_date)::date
+  add column if not exists tracked_since date not null default date_trunc('month', current_date)::date
     check (extract(day from tracked_since) = 1);
 -- Items set up so far: Patrick is catching up on bills back to March 2026.
 update public.shared_bills set tracked_since = '2026-03-01';
