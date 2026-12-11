@@ -14,6 +14,7 @@ import { FinancialAccounts } from './modules/spending/FinancialAccounts'
 import { CashFlow } from './modules/spending/CashFlow'
 import { Subscriptions } from './modules/spending/Subscriptions'
 import { Codb } from './modules/spending/SharedBills'
+import { PattinHoldings } from './modules/spending/PattinHoldings'
 import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
@@ -54,6 +55,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="cpa-export" element={<CpaExport />} />
                 <Route path="accounts" element={<FinancialAccounts />} />
                 <Route path="codb" element={<Codb />} />
+                <Route path="pattin-holdings" element={<PattinHoldings />} />
                 <Route path="shared-bills" element={<Navigate to="/codb" replace />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
                 <Route path="expenses" element={<Navigate to="/" replace />} />

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { formatDate } from '../../lib/dates'
 import { formatMoney } from '../../lib/money'
 import { Badge, Button, Card, Dialog, ErrorNote, PageHeader, Select, Table, Td } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import {
-  useExpenses, useFinancialAccounts, useMarkTransaction, usePostExpense, usePostOwnerEquity, usePostTransfer,
+  isCardPurchase, useExpenses, useFinancialAccounts, useMarkTransaction, usePostExpense, usePostOwnerEquity, usePostTransfer,
   useProducts, useTransactions, useTransferCandidates, useVoidExpense, type Txn,
 } from './api'
 import { AllocationDialog } from './AllocationDialog'
@@ -21,7 +21,9 @@ export function Expenses() {
   const [adding, setAdding] = useState<false | 'expense' | 'trip'>(false)
   const [scanning, setScanning] = useState(false)
   const review = useTransactions({ review: 'unreviewed' })
-  const pending = (review.data ?? []).filter((t) => !businessId || t.entity_id === businessId || t.entity_id === null).length
+  const fas = useFinancialAccounts()
+  const pending = (review.data ?? []).filter((t) => (!businessId || t.entity_id === businessId || t.entity_id === null)
+    && !isCardPurchase(t, fas.data ?? [])).length
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -130,13 +132,22 @@ function Review({ entityId }: { entityId?: string }) {
   const mark = useMarkTransaction()
   const equity = usePostOwnerEquity()
   const [categorizing, setCategorizing] = useState<Txn | null>(null)
-  const list = (txns.data ?? []).filter((t) => t.status === 'posted' && (!entityId || t.entity_id === entityId || t.entity_id === null))
+  // Purchases on the shared business card are assigned under Pattin Holdings instead.
+  const mine = (txns.data ?? []).filter((t) => t.status === 'posted' && (!entityId || t.entity_id === entityId || t.entity_id === null))
+  const cardCount = mine.filter((t) => isCardPurchase(t, accounts.data ?? [])).length
+  const list = mine.filter((t) => !isCardPurchase(t, accounts.data ?? []))
   const acct = (id: string) => accounts.data?.find((a) => a.id === id)
   const pairFor = (t: Txn) => candidates.data?.find((c) => c.out_id === t.id || c.in_id === t.id)
   const err = transfer.error ?? mark.error ?? equity.error
 
   return (
     <Card>
+      {cardCount > 0 && (
+        <p className="mb-4 rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
+          {cardCount} business card purchase{cardCount === 1 ? ' is' : 's are'} waiting to be assigned under{' '}
+          <Link className="font-medium underline" to="/pattin-holdings">Pattin Holdings</Link>.
+        </p>
+      )}
       <Table head={['Date', 'Description', 'Account', 'Amount', '']}
         empty={txns.isLoading ? 'Loading…' : list.length === 0 ? 'Nothing to review.' : undefined}>
         {list.map((t) => {

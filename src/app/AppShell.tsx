@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
 import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
+import { useCardPurchases } from '../modules/spending/api'
 import { Badge, Button } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
 import { GearMenu } from './GearMenu'
@@ -21,6 +22,8 @@ export function AppShell() {
   const entities = useEntities()
   const current = entities.data?.find((e) => e.id === businessId)
   const [quick, setQuick] = useState(false)
+  const cardPurchases = useCardPurchases()
+  const toAssign = (cardPurchases.data ?? []).filter((p) => p.review_status === 'unreviewed').length
 
   // "N" opens quick expense from anywhere, unless the user is typing or a dialog is open.
   useEffect(() => {
@@ -58,6 +61,10 @@ export function AppShell() {
             ))}
             <Link to="/businesses?new=1" className="block rounded-lg px-3 py-1.5 text-sm text-accent hover:bg-stone-100">+ Add business</Link>
           </div>
+          <NavLink to="/pattin-holdings" className={linkClass} title="Shared costs and business card purchases to assign">
+            <span className="flex items-center justify-between gap-2">Pattin Holdings
+              {toAssign > 0 && <Badge tone="attention">{toAssign}</Badge>}</span>
+          </NavLink>
           <NavLink to="/codb" className={linkClass} title="Cost of doing business: shared monthly bills">CODB</NavLink>
           {acrossNav.length > 0 && <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">Across all businesses</p>}
           {acrossNav.map((item) => (
