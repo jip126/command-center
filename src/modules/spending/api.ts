@@ -366,3 +366,11 @@ export function parseMiles(s: string): number | null {
 /** Same rounding as the database: miles (tenths) x rate (tenths of a cent), half up to cents. */
 export const mileageAmount = (milesTenths: number, rateTenthCents: number) => (BigInt(milesTenths) * BigInt(rateTenthCents) + 50n) / 100n
 export const rateLabel = (r: number) => `${Math.floor(r / 10)}${r % 10 ? `.${r % 10}` : ''} cents`
+
+/** Revenue and expenses per business per month (YYYY-MM), for the Dashboard's profitability view. */
+export type CashFlowMonth = { entity_id: string; month: string; in_minor: number; out_minor: number }
+export const useCashFlowMonthly = () =>
+  useQuery({
+    queryKey: ['transactions', 'cash_flow_monthly'],
+    queryFn: () => unwrap<CashFlowMonth[]>(db().from('cash_flow_monthly').select('*').order('month')),
+  })
