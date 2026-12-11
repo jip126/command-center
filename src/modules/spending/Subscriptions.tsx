@@ -7,6 +7,7 @@ import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Selec
 import { useEntities } from '../entities/api'
 import { AllocationDialog } from './AllocationDialog'
 import { Subscribers } from './Subscribers'
+import { BusinessSharedBills } from './SharedBills'
 import { useFinancialAccounts, useLedgerAccounts, useProducts, useSaveSubscription, useSubscriptions, type Subscription } from './api'
 
 const frequencies = [['monthly', 'Monthly'], ['annual', 'Yearly'], ['quarterly', 'Quarterly'], ['weekly', 'Weekly'], ['other', 'Other']] as const
@@ -83,6 +84,7 @@ function PaidSubscriptions() {
         </Table>
       </Card>
       {editing && <SubscriptionForm initial={editing} onClose={() => setEditing(null)} />}
+      {businessId && <BusinessSharedBills entityId={businessId} />}
       {splitting && <AllocationDialog subscription={splitting.id} total={BigInt(splitting.amount_minor)} onClose={() => setSplitting(null)} />}
     </div>
   )

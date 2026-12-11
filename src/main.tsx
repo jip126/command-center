@@ -13,6 +13,7 @@ import { Overview } from './modules/entities/Overview'
 import { FinancialAccounts } from './modules/spending/FinancialAccounts'
 import { CashFlow } from './modules/spending/CashFlow'
 import { Subscriptions } from './modules/spending/Subscriptions'
+import { SharedBills } from './modules/spending/SharedBills'
 import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
@@ -52,6 +53,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="reports" element={<Reports />} />
                 <Route path="cpa-export" element={<CpaExport />} />
                 <Route path="accounts" element={<FinancialAccounts />} />
+                <Route path="shared-bills" element={<SharedBills />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
                 <Route path="expenses" element={<Navigate to="/" replace />} />
                 <Route path="cash-flow" element={<Navigate to="/" replace />} />

@@ -1,0 +1,105 @@
+// Shared bills and utilities: recurring costs (phone, internet, AI, rent...) split across businesses.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { as, asCommit, createEntity, createTestDb, createUser, type Db } from './harness'
+
+let db: Db
+let owner: string
+let other: string
+let alpha: string
+let beta: string
+let gamma: string
+let card: string
+
+beforeAll(async () => {
+  db = await createTestDb()
+  owner = await createUser(db, { portfolioOwner: true })
+  other = await createUser(db)
+  alpha = await createEntity(db, owner, 'Alpha Games LLC')
+  beta = await createEntity(db, owner, 'Beta Apps LLC')
+  gamma = await createEntity(db, owner, 'Gamma Labs LLC')
+  card = await asCommit(db, owner, async (q) =>
+    (await q(`insert into financial_accounts (ownership, nickname, account_type) values ('personal', 'My card', 'credit_card') returning id`)).rows[0].id)
+})
+afterAll(async () => { await db?.close() })
+
+async function makeBill(q: (s: string, p?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>, opts: { code?: string; method?: string; weights?: [string, number][]; due?: string | null } = {}) {
+  const bill = (await q(`insert into shared_bills (name, vendor, category_code, billing_frequency, next_due_date, split_method, paying_financial_account_id)
+                         values ('Home office internet', 'Fiber Co', $1, 'monthly', $2, $3, $4) returning id`,
+    [opts.code ?? '7420', opts.due === undefined ? '2026-12-15' : opts.due, opts.method ?? 'equal', card])).rows[0].id as string
+  for (const [e, w] of opts.weights ?? [[alpha, 1], [beta, 1], [gamma, 1]]) {
+    await q('insert into shared_bill_members (bill_id, entity_id, weight) values ($1, $2, $3)', [bill, e, w])
+  }
+  return bill
+}
+
+test('every business gets the utilities and rent categories', async () => {
+  const names = (await db.admin.query(`select name from accounts where entity_id = $1 and code between '7400' and '7499' order by code`, [alpha])).rows.map((r) => r.name)
+  expect(names).toEqual(['Rent: office or workspace', 'Utilities: phone', 'Utilities: internet', 'Utilities: AI tools and services',
+    'Utilities: electricity, heating and air', 'Utilities: water, sewer and trash', 'Utilities: other'])
+})
+
+test('paying a shared bill splits it evenly to the cent, posts each share as a utility, and moves the due date on', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q)
+    await q(`select pay_shared_bill($1, '2026-12-14', 10000, null, 'due_to_owner')`, [bill])
+    const reg = (await q(`select entity_id, account_name, amount_minor::int as a, paid_by, vendor from expense_register order by a desc, entity_id`)).rows
+    expect(reg.map((r) => r.a)).toEqual([3334, 3333, 3333])
+    expect(new Set(reg.map((r) => r.account_name))).toEqual(new Set(['Utilities: internet']))
+    expect(reg.every((r) => r.paid_by === 'owner_personal' && r.vendor === 'Fiber Co')).toBe(true)
+    const b = (await q('select next_due_date::text as d from shared_bills where id = $1', [bill])).rows[0]
+    expect(b.d).toBe('2027-01-15')
+    expect((await q('select count(*)::int as n from shared_bill_payments where bill_id = $1', [bill])).rows[0].n).toBe(1)
+  })
+})
+
+test('a percentage split follows the weights, and one business alone gets a plain expense', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q, { code: '7400', method: 'percent', weights: [[alpha, 50], [beta, 30], [gamma, 20]] })
+    await q(`select pay_shared_bill($1, '2026-12-01', 150000, null, 'contribution')`, [bill])
+    const reg = (await q(`select entity_id, amount_minor::int as a from expense_register where account_code = '7400'`)).rows
+    const by = Object.fromEntries(reg.map((r) => [r.entity_id, r.a]))
+    expect([by[alpha], by[beta], by[gamma]]).toEqual([75000, 45000, 30000])
+
+    const solo = await makeBill(q, { code: '7410', weights: [[beta, 1]], due: null })
+    await q(`select pay_shared_bill($1, '2026-12-02', 4599, null, 'due_to_owner')`, [solo])
+    const r = (await q(`select entity_id, amount_minor::int as a from expense_register where account_code = '7410'`)).rows
+    expect(r).toEqual([{ entity_id: beta, a: 4599 }])
+    expect((await q('select next_due_date from shared_bills where id = $1', [solo])).rows[0].next_due_date).toBeNull()
+  })
+})
+
+test('removing a payment reverses every share', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q, { code: '7450' })
+    const pay = (await q(`select pay_shared_bill($1, '2026-12-03', 3000, null, 'due_to_owner') as id`, [bill])).rows[0].id
+    await q('select void_shared_bill_payment($1)', [pay])
+    expect((await q(`select count(*)::int as n from expense_register where account_code = '7450' and expense_detail_id in (select id from expense_details where status = 'posted')`)).rows[0].n).toBe(0)
+    const net = (await q(`select coalesce(sum(amount_minor), 0)::int as n from expense_register where account_code = '7450'`)).rows[0].n
+    expect(net).toBe(0)
+    const p = (await q('select voided_at is not null as v from shared_bill_payments where id = $1', [pay])).rows[0]
+    expect(p.v).toBe(true)
+    await expect(q('select void_shared_bill_payment($1)', [pay])).rejects.toThrow(/not found/)
+  })
+})
+
+test('someone without access to the businesses cannot see or pay the bill', async () => {
+  const bill = await asCommit(db, owner, async (q) => makeBill(q, { code: '7430' }))
+  await as(db, other, async (q) => {
+    expect((await q('select count(*)::int as n from shared_bills')).rows[0].n).toBe(0)
+    await expect(q(`select pay_shared_bill($1, '2026-12-04', 2000)`, [bill])).rejects.toThrow(/not found/)
+  })
+  await as(db, owner, async (q) => {
+    const shares = (await q('select entity_id, fraction::float as f from shared_bill_shares where bill_id = $1', [bill])).rows
+    expect(shares).toHaveLength(3)
+    expect(shares[0].f).toBeCloseTo(1 / 3, 5)
+  })
+})
+
+test('a due shared bill raises a notification', async () => {
+  await as(db, owner, async (q) => {
+    await q(`insert into shared_bills (name, category_code, next_due_date) values ('Trash pickup', '7450', current_date + 2)`)
+    await q('select refresh_notifications()')
+    const n = (await q(`select title, link from notifications where kind = 'shared_bill'`)).rows
+    expect(n.some((r) => String(r.title).startsWith('Trash pickup due') && r.link === '/shared-bills')).toBe(true)
+  })
+})
