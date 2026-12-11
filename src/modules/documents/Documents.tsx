@@ -42,7 +42,7 @@ export function Documents() {
         <Select className="w-48" value={filter} onChange={(e) => setFilter(e.target.value)} options={[['', 'All categories'], ...categories]} />
       </div>}>
         <Table head={['Document', ...(businessId ? [] : ['Business']), 'Type', 'Dated', 'Expires', 'Versions', '']}
-          empty={docs.isLoading ? 'Loading…' : list.length === 0 ? 'No documents yet. Start with formation papers and the operating agreement.' : undefined}>
+          empty={docs.isLoading ? 'Loading…' : list.length === 0 ? 'No documents yet. Start with formation papers and the EIN letter.' : undefined}>
           {list.map((d) => (
             <tr key={d.id}>
               <Td>

@@ -107,10 +107,11 @@ describe('Readiness checklist', () => {
       expect(codes).toContain('duns')
       expect(codes).toContain('ein')
       expect(codes.some((c: string) => c.includes('owner'))).toBe(false)
+      for (const gone of ['registered_agent', 'operating_agreement', 'licenses_permits']) expect(codes).not.toContain(gone)
     })
   })
 
-  test('adding an account, an identifier or an operating agreement checks items off', async () => {
+  test('adding an account or an identifier checks items off', async () => {
     await as(db, owner, async (q) => {
       await q(`insert into financial_accounts (entity_id, ownership, nickname, account_type) values ($1, 'business', 'Checking', 'checking'),
                ($1, 'business', 'Card', 'credit_card')`, [alpha])
