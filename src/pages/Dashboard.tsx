@@ -3,8 +3,6 @@ import { useEntities } from '../modules/entities/api'
 import { formatMoney, sum } from '../lib/money'
 import { today } from '../lib/dates'
 import { isDebt, useExpenses, useFinancialAccounts } from '../modules/spending/api'
-import { formationLabel, stageLabel } from '../modules/entities/types'
-import { Badge } from '../ui/kit'
 import { EstablishmentOverview } from '../modules/tasks/Establishment'
 import { CodbAlert } from '../modules/spending/SharedBills'
 import { ProfitabilityOverview } from '../modules/spending/Profitability'
@@ -43,23 +41,6 @@ export function Dashboard() {
       <CodbAlert />
       <ProfitabilityOverview entities={list} />
       <EstablishmentOverview entities={list} />
-      {list.length > 0 && (
-        <>
-          <h2 className="mt-10 mb-4 text-lg font-semibold">Businesses</h2>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {list.map((e) => (
-              <Link key={e.id} to={`/b/${e.id}`}
-                className="rounded-2xl border border-line bg-card p-5 transition hover:border-accent/40 hover:shadow-sm">
-                <p className="font-semibold">{e.legal_name}</p>
-                <div className="mt-2 flex items-center gap-2 text-sm text-muted">
-                  <Badge tone="accent">{stageLabel(e.stage)}</Badge>
-                  <span>{formationLabel(e.formation_status)}</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
     </div>
   )
 }
