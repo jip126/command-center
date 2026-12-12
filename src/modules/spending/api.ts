@@ -283,6 +283,14 @@ export const isAutoPersonal = (a: FinancialAccount) =>
 export const isPersonalChoice = (v: string) => v === PAY_CASH || v === PAY_CARD
 export const personalChoices = [[PAY_CASH, 'Cash'], [PAY_CARD, 'Personal card']] as const
 
+/** The "Paid from" choice for a stored account: Cash / Personal card show as their own choices. */
+export function payFromValue(accountId: string | null | undefined, accounts: FinancialAccount[]): string {
+  if (!accountId) return ''
+  const a = accounts.find((x) => x.id === accountId)
+  if (a && a.ownership === 'personal' && a.notes === AUTO_NOTE) return a.account_type === 'cash' ? PAY_CASH : PAY_CARD
+  return accountId
+}
+
 export async function resolvePayFrom(value: string, accounts: FinancialAccount[]): Promise<string> {
   if (!isPersonalChoice(value)) return value
   const type = value === PAY_CASH ? 'cash' : 'credit_card'

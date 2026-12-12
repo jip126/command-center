@@ -159,3 +159,15 @@ test('the expense list can hide a voided line and its reversal, which cancel out
     expect(rows).toEqual([{ a: -5000, is_voided: true }, { a: 4000, is_voided: false }, { a: 5000, is_voided: true }])
   })
 })
+
+test('reports leave out changed entries and their reversals; balances unchanged', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q, { code: '7400', weights: [[beta, 1]], due: null })
+    const pay = (await q(`select pay_shared_bill($1, '2026-10-02', 60000, null, 'due_to_owner') as id`, [bill])).rows[0].id
+    await q(`select update_shared_bill_payment($1, '2026-10-03', 50000, $2, 'due_to_owner', null)`, [pay, card])
+    const act = (await q(`select debit_minor, closing_minor from account_activity($1, '2026-10-01', '2026-10-31') where code = '7400'`, [beta])).rows[0]
+    expect(act).toEqual({ debit_minor: '50000', closing_minor: '50000' })
+    const lines = (await q(`select count(*)::int as n from ledger_lines where entity_id = $1 and account_code = '7400' and not is_voided`, [beta])).rows[0].n
+    expect(lines).toBe(1)
+  })
+})

@@ -5,7 +5,7 @@ import { allocate, type Cents } from '../../lib/money'
 export type SharedBill = {
   id: string; name: string; vendor: string | null; category_code: string; typical_amount_minor: number | null
   billing_frequency: string; next_due_date: string | null; paying_financial_account_id: string | null
-  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string; tracked_since: string
+  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string; tracked_since: string; needs_bill: boolean
   shared_bill_members: { entity_id: string; weight: number }[]
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
