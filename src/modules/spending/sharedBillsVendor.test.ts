@@ -12,3 +12,16 @@ describe('a bill uploaded under the wrong CODB item', () => {
     expect(billBelongsElsewhere('Columbia Gas', water, [water, { ...heat, status: 'ended' }])).toBeNull()
   })
 })
+
+import { billExpectedIn } from './sharedBills'
+
+describe('when a bill is expected', () => {
+  it('monthly every month; quarterly every third month in step with the next due date', () => {
+    expect(billExpectedIn({ billing_frequency: 'monthly', next_due_date: null }, '2026-11-01')).toBe(true)
+    const water = { billing_frequency: 'quarterly', next_due_date: '2027-01-13' }
+    expect(['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'].map((m) => billExpectedIn(water, m))).toEqual([true, false, false, true, false])
+    expect(billExpectedIn({ billing_frequency: 'quarterly', next_due_date: null }, '2026-10-01', '2026-04-01')).toBe(true)
+    expect(billExpectedIn({ billing_frequency: 'quarterly', next_due_date: null }, '2026-10-01')).toBe(false)
+    expect(billExpectedIn({ billing_frequency: 'annual', next_due_date: '2027-01-01' }, '2026-10-01')).toBe(false)
+  })
+})

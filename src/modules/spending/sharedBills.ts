@@ -18,7 +18,6 @@ export const billKinds = [
   { code: '7430', label: 'AI tools' },
   { code: '7440', label: 'Electricity' },
   { code: '7460', label: 'Heating' },
-  { code: '7470', label: 'Air conditioning' },
   { code: '7450', label: 'Water, sewer and trash' },
   { code: '7400', label: 'Office rent' },
   { code: '7490', label: 'Other utility' },
@@ -168,3 +167,27 @@ export function billBelongsElsewhere<B extends { id: string; vendor: string | nu
   if (current.vendor && squash(current.vendor) && t.includes(squash(current.vendor))) return null
   return bills.find((b) => b.id !== current.id && b.status !== 'ended' && b.vendor && squash(b.vendor).length >= 4 && t.includes(squash(b.vendor))) ?? null
 }
+
+/** Months between two first-of-month dates (YYYY-MM-01), b minus a. */
+const monthDiff = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7))
+
+/**
+ * Whether a bill is expected for a month (YYYY-MM-01). Monthly: every month.
+ * Quarterly (Patrick 2026-12-12: water and sewer, billed every 3 months): every
+ * third month, in step with the next due date (or, without one, the latest bill).
+ * Other frequencies: never flagged.
+ */
+export function billExpectedIn(b: { billing_frequency: string; next_due_date: string | null }, month: string, latestPeriod?: string | null): boolean {
+  if (b.billing_frequency === 'monthly') return true
+  if (b.billing_frequency !== 'quarterly') return false
+  const anchor = b.next_due_date ? `${b.next_due_date.slice(0, 7)}-01` : latestPeriod
+  if (!anchor) return false
+  return ((monthDiff(anchor, month) % 3) + 3) % 3 === 0
+}
+
+/** CODB sections by how often a bill comes (Patrick 2026-12-12). */
+export const billingSections = [
+  { key: 'monthly', title: 'Monthly billing', has: (f: string) => f === 'monthly' },
+  { key: 'quarterly', title: 'Quarterly billing', has: (f: string) => f === 'quarterly' },
+  { key: 'other', title: 'Other billing', has: (f: string) => f !== 'monthly' && f !== 'quarterly' },
+] as const
