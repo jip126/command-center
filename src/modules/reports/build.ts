@@ -114,17 +114,17 @@ export type ExpenseRow = {
 const paidByLabel: Record<string, string> = { entity_account: 'Business account', owner_personal: 'Owner personally', other_entity: 'Related business' }
 const treatmentLabel: Record<string, string> = { contribution: 'Owner contribution', due_to_owner: 'Reimbursable to owner' }
 
-export function expenseDetail(entity: string, p: Period, rows: ExpenseRow[], productName: (id: string | null) => string): ReportTable {
+export function expenseDetail(entity: string, p: Period, rows: ExpenseRow[]): ReportTable {
   const sorted = [...rows].sort((a, b) => a.entry_date.localeCompare(b.entry_date))
   return {
     title: 'Expense detail', subtitle: `${entity} · ${periodLabel(p)}`,
-    columns: [{ header: 'Date', kind: 'date' }, { header: 'Vendor or description' }, { header: 'Category' }, { header: 'Product' },
+    columns: [{ header: 'Date', kind: 'date' }, { header: 'Vendor or description' }, { header: 'Category' },
       { header: 'Paid by' }, { header: 'Owner treatment' }, { header: 'Tax label' }, { header: 'Amount', kind: 'money' }],
     rows: [
-      ...sorted.map((e) => text([e.entry_date, e.vendor ?? e.memo ?? '', e.account_name, productName(e.product_id),
+      ...sorted.map((e) => text([e.entry_date, e.vendor ?? e.memo ?? '', e.account_name,
         e.paid_by ? paidByLabel[e.paid_by] ?? e.paid_by : '', e.owner_treatment ? treatmentLabel[e.owner_treatment] ?? e.owner_treatment : '',
         e.tax_label ?? '', BigInt(e.amount_minor)])),
-      text(['', 'Total', '', '', '', '', '', sum(sorted.map((e) => BigInt(e.amount_minor)))], 'total'),
+      text(['', 'Total', '', '', '', '', sum(sorted.map((e) => BigInt(e.amount_minor)))], 'total'),
     ],
   }
 }

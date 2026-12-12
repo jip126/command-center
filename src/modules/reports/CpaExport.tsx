@@ -4,7 +4,6 @@ import { formatDate } from '../../lib/dates'
 import { db, unwrap } from '../../lib/supabase'
 import { Badge, Button, Card, ErrorNote, PageHeader, Table, Td } from '../../ui/kit'
 import { useEntities, useEntityTypes } from '../entities/api'
-import { useProducts } from '../spending/api'
 import { useExportLog } from './api'
 import { buildCpaPackage } from './cpaPackage'
 import { saveBytes } from './download'
@@ -18,7 +17,6 @@ export function CpaExport() {
   const qc = useQueryClient()
   const entities = useEntities()
   const types = useEntityTypes()
-  const products = useProducts()
   const log = useExportLog()
   const [picked, setPicked] = useState<Set<string> | null>(null)
   const [period, setPeriod] = useState<{ preset: Preset; from: string; to: string }>({ preset: 'last_year', ...range('last_year') })
@@ -40,7 +38,7 @@ export function CpaExport() {
       const chosen = all.filter((e) => selected.has(e.id))
       const out = await buildCpaPackage({
         entities: chosen, types: types.data ?? [], period: { from: period.from, to: period.to }, formats: [...formats],
-        includeEin, includeDocuments, productName: (id) => products.data?.find((p) => p.id === id)?.name ?? '',
+        includeEin, includeDocuments,
         onProgress: setProgress,
       })
       await unwrap(db().from('cpa_exports').insert({
