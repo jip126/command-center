@@ -16,12 +16,19 @@ export type LoggedExpense = {
   paidBy: string | null
   voided: boolean
   hasReceipt: boolean
+  /** Recurring cost of doing business (a CODB bill payment, or a CODB category), or a one-off. */
+  kind: 'codb' | 'one_off'
+  /** The CODB bill it paid, when it came from one. */
+  codbBill: string | null
   /** The expense detail to open for editing (any positive line opens the whole expense). */
   editId: string | null
 }
 
-/** Groups register lines into logged expenses, newest first. */
-export function groupExpenses(lines: ExpenseLine[]): LoggedExpense[] {
+/** CODB categories (7400-7499: rent, phone, internet, AI tools, utilities...) are recurring. */
+export const isCodbCategory = (code: string) => code >= '7400' && code < '7500'
+
+/** Groups register lines into logged expenses, newest first. codbBills maps a source transaction to its CODB bill. */
+export function groupExpenses(lines: ExpenseLine[], codbBills: Map<string, string> = new Map()): LoggedExpense[] {
   const groups = new Map<string, ExpenseLine[]>()
   for (const l of lines) {
     const k = l.source_transaction_id ? `${l.source_transaction_id}:${l.is_voided ? 'v' : ''}` : l.entry_id
@@ -34,6 +41,8 @@ export function groupExpenses(lines: ExpenseLine[]): LoggedExpense[] {
     const entityIds = [...new Set(ls.map((l) => l.entity_id))]
     const pos = ls.filter((l) => l.amount_minor > 0)
     const opener = pos.find((l) => l.expense_detail_id && !l.is_voided)
+    const stx = ls.find((l) => l.source_transaction_id)?.source_transaction_id
+    const codbBill = (stx && codbBills.get(stx)) || null
     out.push({
       key,
       date: ls.reduce((d, l) => (l.entry_date > d ? l.entry_date : d), ls[0].entry_date),
@@ -47,6 +56,8 @@ export function groupExpenses(lines: ExpenseLine[]): LoggedExpense[] {
       voided: ls.some((l) => l.is_voided),
       hasReceipt: ls.some((l) => l.receipt_document_id),
       editId: opener?.expense_detail_id ?? null,
+      kind: codbBill || ls.every((l) => isCodbCategory(l.account_code)) ? 'codb' : 'one_off',
+      codbBill,
     })
   }
   return out.sort((a, b) => b.date.localeCompare(a.date) || a.vendor.localeCompare(b.vendor))
@@ -55,6 +66,10 @@ export function groupExpenses(lines: ExpenseLine[]): LoggedExpense[] {
 /** What the Expenses page shows; saved in the browser so the choices stick. */
 export type ExpenseViewSettings = {
   scope: 'all' | 'single' | 'shared'
+  /** Recurring CODB, one-off, or both. */
+  kind: 'all' | 'codb' | 'one_off'
+  /** Split each list into Recurring CODB and One-off groups. */
+  groupByKind: boolean
   range: 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'all' | 'custom'
   from: string
   to: string
@@ -70,7 +85,7 @@ export type ExpenseViewSettings = {
 }
 
 export const defaultView: ExpenseViewSettings = {
-  scope: 'all', range: 'this_year', from: '', to: '', hiddenBusinesses: [], category: '', paidBy: '',
+  scope: 'all', kind: 'all', groupByKind: true, range: 'this_year', from: '', to: '', hiddenBusinesses: [], category: '', paidBy: '',
   layout: 'sections', includeShares: false, showVoided: false,
   columns: { category: true, paidBy: true, receipt: true, businesses: true },
 }
@@ -115,11 +130,12 @@ export function filterExpenses(all: LoggedExpense[], v: ExpenseViewSettings, tod
   return all.filter((e) =>
     (v.showVoided || !e.voided)
     && (v.scope === 'all' || (v.scope === 'shared') === e.shared)
+    && (v.kind === 'all' || v.kind === e.kind)
     && (!from || e.date >= from) && (!to || e.date <= to)
     && e.entityIds.some((id) => !hidden.has(id))
     && (!v.category || e.lines.some((l) => l.account_code === v.category))
     && (!v.paidBy || e.paidBy === v.paidBy)
-    && (!q || `${e.vendor} ${e.categories.join(' ')} ${e.lines.map((l) => l.memo ?? '').join(' ')}`.toLowerCase().includes(q)))
+    && (!q || `${e.vendor} ${e.codbBill ?? ''} ${e.categories.join(' ')} ${e.lines.map((l) => l.memo ?? '').join(' ')}`.toLowerCase().includes(q)))
 }
 
 /** This business's part of an expense. */

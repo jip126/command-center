@@ -59,3 +59,24 @@ describe('expense view', () => {
     expect(parseView('not json')).toEqual(defaultView)
   })
 })
+
+describe('recurring CODB versus one-off', () => {
+  test('a CODB bill payment or CODB category is recurring; anything else is one-off', () => {
+    const ls = [
+      line({ source_transaction_id: 'bill', account_code: '7420', account_name: 'Internet', vendor: 'Comcast' }),
+      line({ entry_id: 'e2', source_transaction_id: 'qe', account_code: '7400', vendor: 'Landlord' }),
+      line({ entry_id: 'e3', source_transaction_id: 'one', account_code: '6100', vendor: 'Staples' }),
+      line({ entry_id: 'e4', source_transaction_id: 'paid', account_code: '7490', vendor: 'Odd' }),
+    ]
+    const g = groupExpenses(ls, new Map([['bill', 'Internet'], ['paid', 'Storage unit']]))
+    const kind = (stx: string) => g.find((e) => e.key.startsWith(stx))!
+    expect(kind('bill').kind).toBe('codb')
+    expect(kind('bill').codbBill).toBe('Internet')
+    expect(kind('qe').kind).toBe('codb')
+    expect(kind('one').kind).toBe('one_off')
+    const v = { ...defaultView, range: 'all' as const }
+    expect(filterExpenses(g, { ...v, kind: 'one_off' }, '2026-12-12').map((e) => e.vendor)).toEqual(['Staples'])
+    expect(filterExpenses(g, { ...v, kind: 'codb' }, '2026-12-12')).toHaveLength(3)
+    expect(filterExpenses(g, v, '2026-12-12', 'storage')).toHaveLength(1)
+  })
+})

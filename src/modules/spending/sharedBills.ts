@@ -67,6 +67,17 @@ export const useSharedBillPayments = (fromMonth: string) =>
       .is('voided_at', null).is('replaced_by', null).order('paid_on', { ascending: false })),
   })
 
+/** Which payments came from a CODB bill: source transaction id -> bill name. */
+export const useCodbTransactions = () =>
+  useQuery({
+    queryKey: ['shared_bill_payments', 'by_transaction'],
+    queryFn: async () => {
+      const rows = await unwrap<{ source_transaction_id: string; shared_bills: { name: string } | null }[]>(
+        db().from('shared_bill_payments').select('source_transaction_id, shared_bills(name)'))
+      return new Map(rows.map((r) => [r.source_transaction_id, r.shared_bills?.name ?? 'CODB bill']))
+    },
+  })
+
 export const useBillPaymentHistory = (billId: string) =>
   useQuery({
     queryKey: ['shared_bill_history', billId],
