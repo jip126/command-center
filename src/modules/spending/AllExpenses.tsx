@@ -12,6 +12,7 @@ import {
   type ExpenseViewSettings, type LoggedExpense,
 } from './expenseView'
 import { QuickExpense } from './QuickExpense'
+import { useCodbTransactions } from './sharedBills'
 
 const STORE = 'cc.expenses.view'
 const count = (n: number) => `${n} expense${n === 1 ? '' : 's'}`
@@ -33,6 +34,7 @@ function useSavedView() {
 /** Every logged expense: what belongs to one business, and what is shared across them. */
 export function AllExpenses() {
   const lines = useExpenses()
+  const codb = useCodbTransactions()
   const entities = useEntities()
   const [v, set, reset] = useSavedView()
   const [search, setSearch] = useState('')
@@ -41,7 +43,7 @@ export function AllExpenses() {
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
-  const all = useMemo(() => groupExpenses(lines.data ?? []), [lines.data])
+  const all = useMemo(() => groupExpenses(lines.data ?? [], codb.data), [lines.data, codb.data])
   const shown = filterExpenses(all, v, today(), search)
   const hidden = new Set(v.hiddenBusinesses)
   const businesses = (entities.data ?? []).filter((e) => !hidden.has(e.id))
@@ -51,6 +53,8 @@ export function AllExpenses() {
   const total = (list: LoggedExpense[]) => list.reduce((s, e) => s + visiblePart(e), 0n)
   const single = shown.filter((e) => !e.shared)
   const shared = shown.filter((e) => e.shared)
+  const codbList = shown.filter((e) => e.kind === 'codb')
+  const oneOff = shown.filter((e) => e.kind === 'one_off')
   const voidedCount = filterExpenses(all, { ...v, showVoided: true }, today(), search).filter((e) => e.voided).length
 
   const categories = [...new Map(all.flatMap((e) => e.lines.map((l) => [l.account_code, l.account_name] as const))).entries()]
@@ -70,32 +74,35 @@ export function AllExpenses() {
         actions={<Button onClick={() => setAdding(true)}>Add expense</Button>} /></div>
 
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
-        <Stat label={`Total, ${period}`} value={formatMoney(total(shown))} />
-        <Stat label="One business" value={formatMoney(total(single))} hint={`${single.length} expense${single.length === 1 ? '' : 's'}`} />
-        <Stat label="Shared across businesses" value={formatMoney(total(shared))} hint={`${shared.length} expense${shared.length === 1 ? '' : 's'}`} />
+        <Stat label={`Total, ${period}`} value={formatMoney(total(shown))}
+          hint={`${formatMoney(total(single))} one business · ${formatMoney(total(shared))} shared`} />
+        <Stat label="Recurring CODB" value={formatMoney(total(codbList))} hint={`${count(codbList.length)} · rent, phone, internet and other bills`} />
+        <Stat label="One-off" value={formatMoney(total(oneOff))} hint={count(oneOff.length)} />
       </div>
 
       <div className="mb-4 rounded-2xl border border-line bg-card p-4">
         <div className="flex flex-wrap items-end gap-3">
           <Segmented label="Show" value={v.scope} onChange={(scope) => set({ scope })}
             options={[['all', 'All'], ['single', 'One business'], ['shared', 'Shared']]} />
+          <Segmented label="Type" value={v.kind} onChange={(kind) => set({ kind })}
+            options={[['all', 'All'], ['codb', 'Recurring CODB'], ['one_off', 'One-off']]} />
           <Labeled label="Dates">
-            <Select className="w-40" value={v.range} onChange={(e) => set({ range: e.target.value as ExpenseViewSettings['range'] })} options={ranges} />
+            <Select className="w-36" value={v.range} onChange={(e) => set({ range: e.target.value as ExpenseViewSettings['range'] })} options={ranges} />
           </Labeled>
           {v.range === 'custom' && <>
             <Labeled label="From"><Input type="date" className="w-40" value={v.from} onChange={(e) => set({ from: e.target.value })} /></Labeled>
             <Labeled label="To"><Input type="date" className="w-40" value={v.to} onChange={(e) => set({ to: e.target.value })} /></Labeled>
           </>}
           <Labeled label="Category">
-            <Select className="w-52" value={v.category} onChange={(e) => set({ category: e.target.value })}
+            <Select className="w-44" value={v.category} onChange={(e) => set({ category: e.target.value })}
               options={[['', 'All categories'], ...categories.map(([c, n]) => [c, n] as const)]} />
           </Labeled>
           <Labeled label="Paid by">
-            <Select className="w-44" value={v.paidBy} onChange={(e) => set({ paidBy: e.target.value })}
+            <Select className="w-40" value={v.paidBy} onChange={(e) => set({ paidBy: e.target.value })}
               options={[['', 'Anyone'], ...Object.entries(paidByLabel)]} />
           </Labeled>
           <Labeled label="Search">
-            <Input className="w-48" placeholder="Vendor or note" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input className="w-40" placeholder="Vendor or note" value={search} onChange={(e) => setSearch(e.target.value)} />
           </Labeled>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
@@ -194,6 +201,9 @@ function Customize({ v, set, reset }: { v: ExpenseViewSettings; set: (p: Partial
           <Check checked={v.includeShares} onChange={() => set({ includeShares: !v.includeShares })}>
             List each business's share of shared expenses in its section
           </Check>
+          <Check checked={v.groupByKind} onChange={() => set({ groupByKind: !v.groupByKind })}>
+            Split each list into Recurring CODB and One-off
+          </Check>
           <Check checked={v.showVoided} onChange={() => set({ showVoided: !v.showVoided })}>Show changed and removed entries</Check>
         </div>
         <button type="button" className="mt-4 text-accent" onClick={reset}>Reset to the standard view</button>
@@ -213,14 +223,25 @@ function ExpenseTable({ list, v, name, hidden, forEntity, onEdit, empty }: {
     setError(null)
     try { const r = await latestPath(doc); if (r) await openFile(r.storage_path, r.file_name) } catch (e) { setError(e) }
   }
+  const amountOf = (e: LoggedExpense) => forEntity ? shareOf(e, forEntity)
+    : e.lines.filter((l) => !hidden.has(l.entity_id)).reduce((s, l) => s + BigInt(l.amount_minor), 0n)
   const head = ['Date', 'Vendor', ...(c.businesses ? ['Business'] : []), ...(c.category ? ['Category'] : []),
     ...(c.paidBy ? ['Paid by'] : []), ...(c.receipt ? ['Receipt'] : []), 'Amount']
   return (
     <>
       <Table head={head} empty={list.length === 0 ? empty : undefined}>
-        {list.map((e) => {
+        {groups(list, v).map(([label, rows]) => [
+          label && (
+            <tr key={`h-${label}`} className="bg-page">
+              <td colSpan={head.length} className="px-3 pb-1.5 pt-4 text-xs font-semibold uppercase tracking-wide text-muted">
+                <span className="flex justify-between gap-4"><span>{label} · {count(rows.length)}</span>
+                  <span className="tabular">{formatMoney(rows.reduce((s, e) => s + amountOf(e), 0n))}</span></span>
+              </td>
+            </tr>
+          ),
+          ...rows.map((e) => {
           const isOpen = openRow === e.key
-          const amount = forEntity ? shareOf(e, forEntity) : e.lines.filter((l) => !hidden.has(l.entity_id)).reduce((s, l) => s + BigInt(l.amount_minor), 0n)
+          const amount = amountOf(e)
           const receipt = e.lines.find((l) => l.receipt_document_id)?.receipt_document_id
           const perBusiness = e.entityIds.map((id) => [id, shareOf(e, id)] as const)
           return [
@@ -232,6 +253,8 @@ function ExpenseTable({ list, v, name, hidden, forEntity, onEdit, empty }: {
                 {e.vendor || '—'}
                 {e.voided && <span className="ml-2"><Badge>{e.total < 0n ? 'Reversal' : 'Changed or removed'}</Badge></span>}
                 {forEntity && e.shared && <span className="ml-2"><Badge tone="accent">Shared</Badge></span>}
+                {e.kind === 'codb' && !(v.groupByKind && v.kind === 'all') && <span className="ml-2"><Badge tone="good">CODB</Badge></span>}
+                {e.codbBill && e.codbBill !== e.vendor && <span className="block text-xs text-muted">{e.codbBill} bill</span>}
               </Td>
               {c.businesses && (
                 <Td>
@@ -269,11 +292,18 @@ function ExpenseTable({ list, v, name, hidden, forEntity, onEdit, empty }: {
               </tr>
             ),
           ]
-        })}
+        })])}
       </Table>
       <ErrorNote error={error} />
     </>
   )
+}
+
+/** Rows split into Recurring CODB and One-off when asked; otherwise one unlabeled group. */
+function groups(list: LoggedExpense[], v: ExpenseViewSettings): [string, LoggedExpense[]][] {
+  if (!v.groupByKind || v.kind !== 'all') return [['', list]]
+  return ([['Recurring CODB', list.filter((e) => e.kind === 'codb')], ['One-off', list.filter((e) => e.kind === 'one_off')]] as [string, LoggedExpense[]][])
+    .filter(([, rows]) => rows.length > 0)
 }
 
 function Section({ title, summary, extra, note, open, onToggle, children }: {
