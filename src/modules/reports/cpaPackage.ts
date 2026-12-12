@@ -18,7 +18,7 @@ export type PackageOptions = {
 const statementKeys: ReportKey[] = ['pnl', 'balance', 'trial', 'owner']
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-type Txn = { transaction_date: string; description: string; payee: string | null; amount_minor: number | string; status: string
+type Txn = { transaction_date: string; description: string; payee: string | null; amount_minor: number | string; status: string; source: string
   review_status: string; kind: string | null; financial_accounts: { nickname: string; mask: string | null } | null }
 
 function transactionsTable(entity: string, p: Period, rows: Txn[]): ReportTable {
@@ -55,14 +55,16 @@ export async function buildCpaPackage(o: PackageOptions): Promise<{ bytes: Uint8
   for (const e of o.entities) {
     const folder = fileSafe(e.legal_name)
     o.onProgress(`Reading ${e.legal_name}…`)
-    const [activity, ledger, expenses, txns] = await Promise.all([
+    const [activity, ledger, expenses, allTxns] = await Promise.all([
       fetchActivity(e.id, p.from, p.to), fetchLedger(e.id, p.from, p.to), fetchExpenses(e.id, p.from, p.to),
       unwrap<Txn[]>(db().from('source_transactions')
-        .select('transaction_date, description, payee, amount_minor, status, review_status, kind, financial_accounts!inner(nickname, mask, entity_id)')
+        .select('transaction_date, description, payee, amount_minor, status, source, review_status, kind, financial_accounts!inner(nickname, mask, entity_id)')
         .eq('financial_accounts.entity_id', e.id).is('removed_at', null)
         .gte('transaction_date', p.from).lte('transaction_date', p.to).order('transaction_date').limit(20000)
         .overrideTypes<Txn[], { merge: false }>()),
     ])
+    // A manual entry that was later changed or removed isn't a real transaction; bank lines always stay.
+    const txns = allTxns.filter((t) => !(t.source === 'manual' && t.review_status === 'ignored'))
     if (!balanceSheet(e.legal_name, p.to, activity).balanced) warnings.push(`${e.legal_name}: the balance sheet does not balance.`)
     const unreviewed = txns.filter((t) => t.review_status === 'unreviewed').length
     if (unreviewed > 0) warnings.push(`${e.legal_name}: ${unreviewed} transaction${unreviewed === 1 ? '' : 's'} still need review.`)

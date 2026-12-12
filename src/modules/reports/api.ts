@@ -18,12 +18,13 @@ export const useActivity = (entity: string | undefined, from: string, to: string
 export const fetchLedger = (entity: string, from: string, to: string) =>
   unwrap<LedgerLine[]>(db().from('ledger_lines')
     .select('entry_date, account_code, account_name, entry_memo, memo, source_type, debit_minor, credit_minor, entry_id')
-    .eq('entity_id', entity).gte('entry_date', from).lte('entry_date', to).order('entry_date').limit(20000))
+    .eq('entity_id', entity).eq('is_voided', false).gte('entry_date', from).lte('entry_date', to).order('entry_date').limit(20000))
 
 export const fetchExpenses = (entity: string, from: string, to: string) =>
   unwrap<ExpenseRow[]>(db().from('expense_register')
     .select('entry_date, vendor, memo, account_name, product_id, paid_by, owner_treatment, tax_label, amount_minor')
-    .eq('entity_id', entity).gte('entry_date', from).lte('entry_date', to).order('entry_date').limit(20000))
+    // Changed or removed entries and their reversals cancel out; reports show only what is current.
+    .eq('entity_id', entity).eq('is_voided', false).gte('entry_date', from).lte('entry_date', to).order('entry_date').limit(20000))
 
 export const useLedger = (entity: string | undefined, from: string, to: string, enabled: boolean) =>
   useQuery({ queryKey: ['ledger', entity, from, to], enabled: !!entity && enabled, queryFn: () => fetchLedger(entity!, from, to) })

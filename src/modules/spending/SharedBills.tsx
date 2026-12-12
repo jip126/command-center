@@ -6,7 +6,7 @@ import { Badge, Button, Card, Dialog, DialogFooter, ErrorNote, Field, Input, Pag
 import { useEntities } from '../entities/api'
 import { byBusinessName } from '../entities/types'
 import { saveReceipt, MAX_BYTES } from '../documents/api'
-import { isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts } from './api'
+import { isAutoPersonal, isPersonalChoice, payFromValue, personalChoices, resolvePayFrom, useFinancialAccounts } from './api'
 import { ReceiptPicker } from './ReceiptPicker'
 import { parseBill } from './bill'
 import { useQueryClient } from '@tanstack/react-query'
@@ -48,7 +48,7 @@ function codbNeeds(active: SharedBill[], payments: SharedBillPayment[], months: 
   const thisMonth = months[months.length - 1]
   return active.flatMap((b) => months.filter((m) => m < thisMonth).flatMap((m): Need[] => {
     const ps = payments.filter((p) => p.bill_id === b.id && p.period_month === m)
-    if (ps.length) return ps.every((p) => p.has_bill) ? [] : [{ bill: b, month: m, kind: 'attach', payments: ps }]
+    if (ps.length) return !b.needs_bill || ps.every((p) => p.has_bill) ? [] : [{ bill: b, month: m, kind: 'attach', payments: ps }]
     return b.billing_frequency === 'monthly' && m >= startMonth(b) ? [{ bill: b, month: m, kind: 'missing', payments: [] }] : []
   }))
 }
@@ -144,7 +144,7 @@ export function Codb() {
                             <div>
                               <button type="button" title="Edit this bill" className="tabular hover:text-accent hover:underline"
                                 onClick={() => setPaying({ bill: b, period: m, editing: ps[0] })}>{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</button>
-                              {ps.every((p) => p.has_bill)
+                              {!b.needs_bill ? null : ps.every((p) => p.has_bill)
                                 ? <div className="text-xs text-good">Bill attached</div>
                                 : <button type="button" className="block w-full text-right text-xs text-attention underline"
                                     onClick={() => setAttaching({ bill: b, month: m, kind: 'attach', payments: ps })}>Attach bill</button>}
@@ -231,7 +231,7 @@ function PaymentHistory({ bill, onEdit }: { bill: SharedBill; onEdit: (p: Shared
             <span className="w-32 font-medium">{monthLabel(p.period_month, true)}</span>
             <span className="w-32 text-muted">Paid {formatDate(p.paid_on)}</span>
             <span className={`tabular w-24 text-right ${p.voided_at ? 'text-muted line-through' : ''}`}>{money(p.amount_minor)}</span>
-            <span className="flex-1 text-muted">{p.voided_at ? 'Removed' : p.has_bill ? 'Bill attached' : 'No bill attached'}</span>
+            <span className="flex-1 text-muted">{p.voided_at ? 'Removed' : p.has_bill ? 'Bill attached' : bill.needs_bill ? 'No bill attached' : ''}</span>
             {!p.voided_at && <Button variant="quiet" onClick={() => onEdit(p)}>Edit</Button>}
             {!p.voided_at && (
               <Button variant="quiet" disabled={remove.isPending}
@@ -304,8 +304,9 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
     name: initial.name ?? '', vendor: initial.vendor ?? '', category_code: initial.category_code ?? '7420',
     amount: initial.typical_amount_minor ? toDecimal(BigInt(initial.typical_amount_minor)) : '',
     billing_frequency: initial.billing_frequency ?? 'monthly', next_due_date: initial.next_due_date ?? '',
-    account: initial.paying_financial_account_id ?? '', status: initial.status ?? 'active', notes: initial.notes ?? '',
+    account: payFromValue(initial.paying_financial_account_id, accounts.data ?? []), status: initial.status ?? 'active', notes: initial.notes ?? '',
     tracked_since: (initial.tracked_since ?? '').slice(0, 7) || defaultTrackFrom(),
+    needs_bill: initial.needs_bill ?? (initial.category_code ?? '7420') !== '7400',
   })
   const [method, setMethod] = useState<'equal' | 'percent'>(initial.split_method ?? 'equal')
   const [members, setMembers] = useState(initial.shared_bill_members?.map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
@@ -326,7 +327,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
     await save.mutateAsync({
       id: initial.id, name: f.name.trim(), vendor: f.vendor.trim() || null, category_code: f.category_code,
       typical_amount_minor: amount == null ? null : (amount.toString() as unknown as number), billing_frequency: f.billing_frequency,
-      next_due_date: f.next_due_date || null, paying_financial_account_id: account, split_method: method, tracked_since: `${f.tracked_since}-01`,
+      next_due_date: f.next_due_date || null, paying_financial_account_id: account, split_method: method, tracked_since: `${f.tracked_since}-01`, needs_bill: f.needs_bill,
       status: f.status as SharedBill['status'], notes: f.notes.trim() || null, members,
     })
     onClose()
@@ -339,7 +340,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
           <div className="flex flex-wrap gap-1.5">
             {billKinds.map((k) => (
               <button key={k.code} type="button"
-                onClick={() => up({ category_code: k.code, name: !f.name || f.name === kindLabel(f.category_code) ? k.label : f.name })}
+                onClick={() => up({ category_code: k.code, needs_bill: k.code !== '7400', name: !f.name || f.name === kindLabel(f.category_code) ? k.label : f.name })}
                 className={`rounded-full border px-3 py-1 text-sm ${f.category_code === k.code ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:border-accent/50'}`}>{k.label}</button>
             ))}
           </div>
@@ -361,6 +362,10 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
                 .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''}`] as const)]} />
           </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.needs_bill} onChange={(e) => up({ needs_bill: e.target.checked })} />
+          Each payment comes with a bill to attach <span className="text-muted">(untick for rent and other costs without one)</span>
+        </label>
         <MembersPicker members={members} method={method} onChange={(m) => { setProblem(''); setMembers(m) }} onMethod={setMethod} preview={tryCents(f.amount)} />
         {initial.id && (
           <Field label="Status">
@@ -386,11 +391,11 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   const pay = usePaySharedBill()
   const update = useUpdateSharedBillPayment()
   const [f, setF] = useState(editing ? {
-    amount: toDecimal(BigInt(editing.amount_minor)), date: editing.paid_on, account: editing.financial_account_id ?? '',
+    amount: toDecimal(BigInt(editing.amount_minor)), date: editing.paid_on, account: payFromValue(editing.financial_account_id, accounts.data ?? []),
     owner: (editing.owner_treatment ?? '') as '' | 'contribution' | 'due_to_owner', month: editing.period_month.slice(0, 7),
   } : {
     amount: bill.typical_amount_minor ? toDecimal(BigInt(bill.typical_amount_minor)) : '',
-    date: today(), account: bill.paying_financial_account_id ?? '', owner: '' as '' | 'contribution' | 'due_to_owner',
+    date: today(), account: payFromValue(bill.paying_financial_account_id, accounts.data ?? []), owner: '' as '' | 'contribution' | 'due_to_owner',
     month: period.slice(0, 7),
   })
   const [receipt, setReceipt] = useState<File | null>(null)
@@ -539,7 +544,7 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
   const pay = usePaySharedBill()
   const existing = useSharedBillPayments('2000-01-01')
   const [rows, setRows] = useState<BatchRow[]>([])
-  const [account, setAccount] = useState(bill.paying_financial_account_id ?? '')
+  const [account, setAccount] = useState(payFromValue(bill.paying_financial_account_id, accounts.data ?? []))
   const [owner, setOwner] = useState<'' | 'contribution' | 'due_to_owner'>('')
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<unknown>(null)
