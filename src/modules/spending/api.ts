@@ -416,3 +416,37 @@ export const routeCardPurchase = (v: { transaction: string; target: string; code
   }))
 
 export const markSharedExpense = (details: string[]) => unwrap(db().rpc('mark_shared_expense', { p_details: details }))
+
+export type ExpenseDetail = {
+  id: string; entity_id: string; expense_account_id: string; product_id: string | null; vendor: string | null
+  owner_treatment: 'contribution' | 'due_to_owner' | null; notes: string | null; line_no: number; receipt_document_id: string | null
+  source_transaction_id: string
+  source_transactions: { source: string; transaction_date: string; amount_minor: number; financial_account_id: string; description: string }
+}
+/** One logged expense with its transaction, and how many lines share that transaction (a split). */
+export const useExpenseDetail = (id: string | null) =>
+  useQuery({
+    queryKey: ['expenses', 'detail', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const d = await unwrap<ExpenseDetail>(db().from('expense_details')
+        .select('id, entity_id, expense_account_id, product_id, vendor, owner_treatment, notes, line_no, receipt_document_id, source_transaction_id, source_transactions(source, transaction_date, amount_minor, financial_account_id, description)')
+        .eq('id', id!).single())
+      const lines = await unwrap<{ id: string }[]>(db().from('expense_details').select('id').eq('source_transaction_id', d.source_transaction_id).eq('status', 'posted'))
+      const mileage = await unwrap<{ id: string }[]>(db().from('trip_days').select('id').eq('expense_detail_id', d.id))
+      return { ...d, split: lines.length > 1, mileage: mileage.length > 0 }
+    },
+  })
+export function useEditExpense() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { detail: string; entity: string; expenseAccount: string; product: string | null; vendor: string | null
+      ownerTreatment: string | null; notes: string | null; date: string | null; amountMinor: bigint | null; account: string | null; description: string | null }) =>
+      unwrap<string>(db().rpc('edit_expense', {
+        p_detail: v.detail, p_entity: v.entity, p_expense_account: v.expenseAccount, p_product: v.product, p_vendor: v.vendor,
+        p_owner_treatment: v.ownerTreatment, p_notes: v.notes, p_date: v.date, p_amount_minor: v.amountMinor?.toString() ?? null,
+        p_account: v.account, p_description: v.description,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}

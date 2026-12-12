@@ -9,6 +9,7 @@ import {
   useProducts, useTransactions, useTransferCandidates, useVoidExpense, type Txn,
 } from './api'
 import { AllocationDialog } from './AllocationDialog'
+import { EditExpense } from './EditExpense'
 import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
 import { QuickExpense } from './QuickExpense'
 import { ReceiptBatch } from './ReceiptBatch'
@@ -55,6 +56,7 @@ function Register({ entityId }: { entityId?: string }) {
   const voidExpense = useVoidExpense()
   const [month, setMonth] = useState('')
   const [splitting, setSplitting] = useState<{ txn: string; total: bigint } | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const qc = useQueryClient()
   const [receiptBusy, setReceiptBusy] = useState<string | null>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
@@ -91,7 +93,9 @@ function Register({ entityId }: { entityId?: string }) {
       <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Product', 'Paid by', 'Amount', '']}
         empty={expenses.isLoading ? 'Loading…' : rows.length === 0 ? 'No expenses recorded yet. Zero revenue and low spending are normal at this stage.' : undefined}>
         {rows.map((e) => (
-          <tr key={`${e.entry_id}-${e.account_id}`}>
+          <tr key={`${e.entry_id}-${e.account_id}`} title={e.expense_detail_id && e.amount_minor > 0 ? 'Open to edit' : undefined}
+            className={e.expense_detail_id && e.amount_minor > 0 ? 'cursor-pointer hover:bg-stone-50' : ''}
+            onClick={(ev) => { if (e.expense_detail_id && e.amount_minor > 0 && !(ev.target as HTMLElement).closest('button,label,input')) setEditing(e.expense_detail_id) }}>
             <Td className="whitespace-nowrap">{formatDate(e.entry_date)}</Td>
             <Td>{e.vendor ?? e.memo}</Td>
             {!entityId && <Td>{ename(e.entity_id)}</Td>}
@@ -109,6 +113,9 @@ function Register({ entityId }: { entityId?: string }) {
                   <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={receiptBusy !== null}
                     onChange={(ev) => void addReceipt(e, ev.target.files?.[0])} />
                 </label>
+              )}
+              {e.expense_detail_id && e.amount_minor > 0 && (
+                <Button variant="quiet" onClick={() => setEditing(e.expense_detail_id)}>Edit</Button>
               )}
               {e.source_transaction_id && e.amount_minor > 0 && (
                 <Button variant="quiet" onClick={() => setSplitting({ txn: e.source_transaction_id!, total: BigInt(e.amount_minor) })}>Split</Button>
@@ -130,6 +137,7 @@ function Register({ entityId }: { entityId?: string }) {
         </button>
       )}
       <ErrorNote error={voidExpense.error ?? receiptError} />
+      {editing && <EditExpense detailId={editing} onClose={() => setEditing(null)} />}
       {splitting && <AllocationDialog transaction={splitting.txn} total={splitting.total} onClose={() => setSplitting(null)} />}
     </Card>
   )
