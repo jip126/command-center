@@ -155,3 +155,16 @@ export function useVoidSharedBillPayment() {
     onSuccess: () => invalidate(qc),
   })
 }
+
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * The CODB item a bill's text says it belongs to, when that isn't the item it is
+ * being logged under: another active item whose vendor is named in the text (e.g.
+ * a Columbia Gas bill uploaded under Water and sewer belongs under Heating).
+ */
+export function billBelongsElsewhere<B extends { id: string; vendor: string | null; status: string }>(text: string, current: B, bills: B[]): B | null {
+  const t = squash(text)
+  if (current.vendor && squash(current.vendor) && t.includes(squash(current.vendor))) return null
+  return bills.find((b) => b.id !== current.id && b.status !== 'ended' && b.vendor && squash(b.vendor).length >= 4 && t.includes(squash(b.vendor))) ?? null
+}

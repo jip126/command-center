@@ -12,7 +12,7 @@ import { parseBill } from './bill'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, sharesOf, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
-  useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
+  billBelongsElsewhere, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
 const statusLabel = { active: 'Active', paused: 'Paused', ended: 'Ended' } as const
@@ -401,6 +401,8 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
 
 function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period: string; editing?: SharedBillPayment; onClose: () => void }) {
   const accounts = useFinancialAccounts()
+  const allBills = useSharedBills()
+  const [elsewhere, setElsewhere] = useState<SharedBill | null>(null)
   const entities = useEntities()
   const pay = usePaySharedBill()
   const update = useUpdateSharedBillPayment()
@@ -419,13 +421,15 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   const cents = tryCents(f.amount)
   const payer = isPersonalChoice(f.account) ? { ownership: 'personal' } : accounts.data?.find((a) => a.id === f.account)
   const personal = payer?.ownership === 'personal'
-  // Only the bill's businesses formed by the date paid share it; if none were, every
-  // business formed by then does (the database applies the same rule).
-  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, f.date) }
+  // A bill counts by the month it covers (Patrick 2026-12-12): the bill's businesses
+  // formed by that month's end share it; if none were, every business formed by then
+  // does (the database applies the same rule).
+  const monthEnd = (() => { const [y, m] = f.month.split('-').map(Number); return y && m ? new Date(y, m, 0).toLocaleDateString('en-CA') : f.date })()
+  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, monthEnd) }
   const sharing = (() => {
     const own = bill.shared_bill_members.filter((m) => formed(m.entity_id)).map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
     if (own.length || !entities.data) return own
-    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, f.date)).map((e) => ({ entity_id: e.id, weight: 1 }))
+    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, monthEnd)).map((e) => ({ entity_id: e.id, weight: 1 }))
   })()
   const skipped = entities.data ? bill.shared_bill_members.filter((m) => !formed(m.entity_id)) : []
   const shares = cents ? sharesOf(cents, sharing) : new Map<string, Cents>()
@@ -458,10 +462,13 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
         ) : (
           <>
             <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
+              setElsewhere(billBelongsElsewhere(text, bill, allBills.data ?? []))
               const g = parseBill(text)
               setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ?? x.month, date: g.month ? paidDateGuess(g.dueDate) : x.date }))
             }} />
             {!receipt && <p className="-mt-2 text-xs text-muted">The amount and month are read from the bill. Check them before saving.</p>}
+            {receipt && elsewhere && <p className="-mt-2 rounded-lg bg-attention-soft px-3 py-2 text-sm text-attention">
+              This looks like a {elsewhere.vendor} bill, which goes under {elsewhere.name}. Cancel and log it there instead.</p>}
           </>
         )}
         <Field label="Bill for" hint="The month this bill covers">
@@ -491,11 +498,11 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
               <li key={m.entity_id} className="flex justify-between"><span>{ename(m.entity_id)}</span>
                 <span className="tabular">{shares.has(m.entity_id) ? formatMoney(shares.get(m.entity_id)!) : '—'}</span></li>
             ))}
-            {sharing.length === 0 && <li className="text-problem">No business had been formed yet on this date.</li>}
+            {sharing.length === 0 && <li className="text-problem">No business had been formed yet by the end of this month.</li>}
           </ul>
           {skipped.length > 0 && (
             <p className="mt-1 text-xs text-muted">
-              Not included: {skipped.map((m) => ename(m.entity_id)).join(', ')} (not formed yet on this date).
+              Not included: {skipped.map((m) => ename(m.entity_id)).join(', ')} (not formed by the end of this month).
               {!bill.shared_bill_members.some((m) => formed(m.entity_id)) && sharing.length > 0 && ' None of this bill\'s businesses had been formed, so the businesses that had share it.'}
             </p>
           )}
@@ -568,11 +575,14 @@ export function CodbAlert() {
   )
 }
 
-type BatchRow = { key: string; file: File; status: 'reading' | 'ready' | 'saved' | 'failed'; month: string; amount: string; date: string; error?: string }
+type BatchRow = { key: string; file: File; status: 'reading' | 'ready' | 'saved' | 'failed'; month: string; amount: string; date: string; error?: string
+  /** Another item this bill looks like it belongs to, and whether to log it there. */
+  elsewhere?: SharedBill; moveTo?: boolean }
 
 /** Upload several bills for one item at once: each is read on this device, matched to its month, and logged with the bill attached. */
 function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void }) {
   const accounts = useFinancialAccounts()
+  const allBills = useSharedBills()
   const pay = usePaySharedBill()
   const existing = useSharedBillPayments('2000-01-01')
   const [rows, setRows] = useState<BatchRow[]>([])
@@ -592,8 +602,11 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
     const { extractReceiptText } = await import('./ocr')
     for (const r of fresh) {
       try {
-        const g = parseBill(await extractReceiptText(r.file, () => {}, () => {}))
-        patch(r.key, { status: 'ready', month: g.month ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today() })
+        const text = await extractReceiptText(r.file, () => {}, () => {})
+        const g = parseBill(text)
+        const elsewhere = billBelongsElsewhere(text, bill, allBills.data ?? []) ?? undefined
+        patch(r.key, { status: 'ready', month: g.month ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today(),
+          elsewhere, moveTo: !!elsewhere })
       } catch {
         patch(r.key, { status: 'ready', error: "Couldn't read this one. Fill in the month and amount." })
       }
@@ -609,9 +622,10 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
       const acct = await resolvePayFrom(account, accounts.data ?? [])
       for (const r of [...todo].sort((a, b) => a.month.localeCompare(b.month))) {
         try {
-          const { lines } = await pay.mutateAsync({ bill: bill.id, date: r.date, amountMinor: tryCents(r.amount)!, account: acct,
+          const target = r.moveTo && r.elsewhere ? r.elsewhere : bill
+          const { lines } = await pay.mutateAsync({ bill: target.id, date: r.date, amountMinor: tryCents(r.amount)!, account: acct,
             ownerTreatment: personal ? owner || null : null, period: `${r.month}-01` })
-          for (const l of lines) await saveReceipt(l.entity_id, l.id, r.file, `Bill: ${bill.name} ${monthLabel(`${r.month}-01`, true)}`, r.date)
+          for (const l of lines) await saveReceipt(l.entity_id, l.id, r.file, `Bill: ${target.name} ${monthLabel(`${r.month}-01`, true)}`, r.date)
           patch(r.key, { status: 'saved', error: undefined })
         } catch (err) { patch(r.key, { status: 'failed', error: (err as Error).message }) }
       }
@@ -636,6 +650,12 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
                   <td className="max-w-48 truncate py-1.5 pr-2" title={r.file.name}>{r.file.name}
                     {r.error && <div className="whitespace-normal text-xs text-attention">{r.error}</div>}
                     {r.status === 'ready' && r.month && logged(r.month) && <div className="whitespace-normal text-xs text-attention">That month already has a bill logged; this adds another.</div>}
+                    {r.elsewhere && r.status !== 'reading' && (
+                      <label className="mt-0.5 flex items-start gap-1.5 whitespace-normal text-xs text-accent">
+                        <input type="checkbox" checked={!!r.moveTo} disabled={r.status === 'saved'} onChange={(e) => patch(r.key, { moveTo: e.target.checked })} />
+                        <span>This is a {r.elsewhere.vendor} bill: log it under {r.elsewhere.name}</span>
+                      </label>
+                    )}
                   </td>
                   {r.status === 'reading' ? <td colSpan={3} className="py-1.5 text-muted">Reading…</td> : (
                     <>
