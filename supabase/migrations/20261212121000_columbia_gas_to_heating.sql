@@ -4,6 +4,43 @@
 -- hidden and out of CPA reports), its bill copies move with it, and the Heating
 -- item's vendor becomes Columbia Gas so the app can spot its bills later.
 
+-- Moving an old bill that no business existed for yet (a bill for a month before any
+-- business was formed) keeps its businesses and only changes the item and category;
+-- it stays on the "credited before formed" list for Patrick to decide. The formation
+-- check allows that one re-post when cc.allow_early is set (only migrations set it).
+create or replace function private.expense_needs_formed_business()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  e public.legal_entities;
+  d date;
+  codb boolean;
+begin
+  if new.status <> 'posted' or current_setting('cc.allow_early', true) = 'on' then
+    return new;
+  end if;
+  d := private.rule_date(new.source_transaction_id);
+  if private.existed_on(new.entity_id, d) then
+    return new;
+  end if;
+  select * into e from public.legal_entities where id = new.entity_id;
+  codb := nullif(current_setting('cc.rule_date', true), '') is not null
+          or exists (select 1 from public.shared_bill_payments p where p.source_transaction_id = new.source_transaction_id and p.voided_at is null);
+  if e.formation_date is null then
+    raise exception '% has no formation date yet, so it can''t take expenses. Add its formation date on its Company tab, or choose another business.',
+      e.legal_name using errcode = 'check_violation';
+  end if;
+  if codb then
+    raise exception '% was formed on %, so it can''t share a bill for %.',
+      e.legal_name, to_char(e.formation_date, 'FMMon FMDD, YYYY'), to_char(d, 'FMMonth YYYY') using errcode = 'check_violation';
+  end if;
+  raise exception '% was formed on %, so it can''t take an expense dated %.',
+    e.legal_name, to_char(e.formation_date, 'FMMon FMDD, YYYY'), to_char(d, 'FMMon FMDD, YYYY') using errcode = 'check_violation';
+end
+$$;
+
 -- Moves one logged CODB payment to another bill item: same date paid, amount,
 -- account, owner treatment and month. Each business's attached bill moves along.
 create function private.move_bill_payment(p_payment uuid, p_to_bill uuid)
@@ -23,6 +60,8 @@ declare
   fresh uuid;
   txn uuid;
   d record;
+  old_lines jsonb;
+  details uuid[];
 begin
   select * into old from public.shared_bill_payments where id = p_payment and voided_at is null;
   select * into src from public.shared_bills where id = old.bill_id;
@@ -33,11 +72,35 @@ begin
   select coalesce(jsonb_object_agg(entity_id::text, receipt_document_id), '{}'::jsonb) into docs
     from public.expense_details
    where source_transaction_id = t.id and status = 'posted' and receipt_document_id is not null;
+  select jsonb_agg(jsonb_build_object('entity', dd.entity_id,
+           'expense_account', (select a.id from public.accounts a where a.entity_id = dd.entity_id and a.code = dst.category_code
+                                 and a.account_type = 'expense' and a.is_active order by a.code limit 1),
+           'amount_minor', coalesce(dd.amount_minor, abs(t.amount_minor))::text) order by dd.line_no)
+    into old_lines
+    from public.expense_details dd where dd.source_transaction_id = t.id and dd.status = 'posted';
   due_src := src.next_due_date;
   due_dst := dst.next_due_date;
 
   perform public.void_shared_bill_payment(old.id);
-  fresh := public.pay_shared_bill(dst.id, old.paid_on, old.amount_minor, t.financial_account_id, owner, old.period_month);
+  begin
+    fresh := public.pay_shared_bill(dst.id, old.paid_on, old.amount_minor, t.financial_account_id, owner, old.period_month);
+  exception when check_violation then
+    -- No business existed yet for that month: same businesses, new item and category.
+    perform set_config('cc.allow_early', 'on', true);
+    if jsonb_array_length(old_lines) = 1 then
+      details := array[public.record_manual_expense(t.financial_account_id, old.paid_on, old.amount_minor,
+                   dst.name || ' (' || trim(to_char(old.period_month, 'FMMonth YYYY')) || ')',
+                   (old_lines -> 0 ->> 'entity')::uuid, (old_lines -> 0 ->> 'expense_account')::uuid, null, dst.vendor, owner, null, null, true)];
+    else
+      details := public.record_split_expense(t.financial_account_id, old.paid_on,
+                   dst.name || ' (' || trim(to_char(old.period_month, 'FMMonth YYYY')) || ')', old_lines, dst.vendor, owner);
+    end if;
+    perform set_config('cc.allow_early', '', true);
+    insert into public.shared_bill_payments (bill_id, paid_on, amount_minor, source_transaction_id, period_month)
+    select dst.id, old.paid_on, old.amount_minor, x.source_transaction_id, old.period_month
+      from public.expense_details x where x.id = details[1]
+    returning id into fresh;
+  end;
   update public.shared_bill_payments set replaced_by = fresh where id = old.id;
   -- Moving old bills is not a new payment: due dates stay where they were.
   update public.shared_bills set next_due_date = due_src where id = src.id;
