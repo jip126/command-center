@@ -128,10 +128,16 @@ export const useTransferCandidates = () =>
 export const useExpenses = (entityId?: string) =>
   useQuery({
     queryKey: ['expenses', entityId ?? 'all'],
-    queryFn: () => {
-      let q = db().from('expense_register').select('*')
-      if (entityId) q = q.eq('entity_id', entityId)
-      return unwrap<ExpenseLine[]>(q.order('entry_date', { ascending: false }).limit(1000))
+    // Reads every page: the server returns at most 1,000 rows per request.
+    queryFn: async () => {
+      const out: ExpenseLine[] = []
+      for (let from = 0; ; from += 1000) {
+        let q = db().from('expense_register').select('*')
+        if (entityId) q = q.eq('entity_id', entityId)
+        const page = await unwrap<ExpenseLine[]>(q.order('entry_date', { ascending: false }).order('entry_id').order('account_id').range(from, from + 999))
+        out.push(...page)
+        if (page.length < 1000 || from >= 49000) return out
+      }
     },
   })
 

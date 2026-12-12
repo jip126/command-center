@@ -51,8 +51,22 @@ export function Expenses() {
 
 function Register({ entityId }: { entityId?: string }) {
   const expenses = useExpenses(entityId)
+  const everyone = useExpenses()
   const entities = useEntities()
   const products = useProducts()
+  const [scope, setScope] = useState<'all' | 'own' | 'shared'>('all')
+  // A payment whose lines land in more than one business is a shared expense.
+  const sharedTxns = new Set<string>()
+  {
+    const seen = new Map<string, string>()
+    for (const l of everyone.data ?? []) {
+      if (!l.source_transaction_id || l.is_voided) continue
+      const first = seen.get(l.source_transaction_id)
+      if (first === undefined) seen.set(l.source_transaction_id, l.entity_id)
+      else if (first !== l.entity_id) sharedTxns.add(l.source_transaction_id)
+    }
+  }
+  const isShared = (e: { source_transaction_id: string | null }) => !!e.source_transaction_id && sharedTxns.has(e.source_transaction_id)
   const voidExpense = useVoidExpense()
   const [month, setMonth] = useState('')
   const [splitting, setSplitting] = useState<{ txn: string; total: bigint } | null>(null)
@@ -77,7 +91,8 @@ function Register({ entityId }: { entityId?: string }) {
   const all = expenses.data ?? []
   const months = [...new Set(all.map((e) => e.entry_date.slice(0, 7)))].sort().reverse()
   const [showVoided, setShowVoided] = useState(false)
-  const inMonth = all.filter((e) => !month || e.entry_date.startsWith(month))
+  const inMonth = all.filter((e) => (!month || e.entry_date.startsWith(month))
+    && (scope === 'all' || (scope === 'shared') === isShared(e)))
   // A voided line and its reversal cancel out; hiding both leaves the total unchanged.
   const voidedCount = inMonth.filter((e) => e.is_voided).length
   const rows = showVoided ? inMonth : inMonth.filter((e) => !e.is_voided)
@@ -86,9 +101,17 @@ function Register({ entityId }: { entityId?: string }) {
   const paidBy: Record<string, string> = { entity_account: 'Business account', owner_personal: 'You personally', other_entity: 'Related business' }
 
   return (
-    <Card actions={
+    <Card actions={<div className="flex items-center gap-2">
+      {entityId && (
+        <div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm">
+          {([['all', 'All'], ['own', 'Only this business'], ['shared', 'Share of shared']] as const).map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={scope === k} onClick={() => setScope(k)}
+              className={`whitespace-nowrap rounded-lg px-3 py-1 ${scope === k ? 'bg-card font-medium shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
+          ))}
+        </div>
+      )}
       <Select className="w-44" value={month} onChange={(e) => setMonth(e.target.value)}
-        options={[['', 'All dates'], ...months.map((m) => [m, m] as const)]} />}
+        options={[['', 'All dates'], ...months.map((m) => [m, m] as const)]} /></div>}
       title={`Total ${formatMoney(total)}`}>
       <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Product', 'Paid by', 'Amount', '']}
         empty={expenses.isLoading ? 'Loading…' : rows.length === 0 ? 'No expenses recorded yet. Zero revenue and low spending are normal at this stage.' : undefined}>
@@ -97,7 +120,7 @@ function Register({ entityId }: { entityId?: string }) {
             className={e.expense_detail_id && e.amount_minor > 0 ? 'cursor-pointer hover:bg-stone-50' : ''}
             onClick={(ev) => { if (e.expense_detail_id && e.amount_minor > 0 && !(ev.target as HTMLElement).closest('button,label,input')) setEditing(e.expense_detail_id) }}>
             <Td className="whitespace-nowrap">{formatDate(e.entry_date)}</Td>
-            <Td>{e.vendor ?? e.memo}</Td>
+            <Td>{e.vendor ?? e.memo}{isShared(e) && !e.is_voided && <span className="ml-2"><Badge tone="accent">Shared</Badge></span>}</Td>
             {!entityId && <Td>{ename(e.entity_id)}</Td>}
             <Td>{e.account_name}</Td>
             <Td>{products.data?.find((p) => p.id === e.product_id)?.name ?? '—'}</Td>

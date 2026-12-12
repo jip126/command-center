@@ -61,6 +61,7 @@ export function AppShell() {
             ))}
             <Link to="/businesses?new=1" className="block rounded-lg px-3 py-1.5 text-sm text-accent hover:bg-stone-100">+ Add business</Link>
           </div>
+          <NavLink to="/expenses" className={linkClass} title="Every logged expense, by business and shared">Expenses</NavLink>
           <NavLink to="/pattin-holdings" className={linkClass} title="Shared costs and business card purchases to assign">
             <span className="flex items-center justify-between gap-2">Pattin Holdings
               {toAssign > 0 && <Badge tone="attention">{toAssign}</Badge>}</span>
