@@ -48,7 +48,8 @@ export async function buildCpaPackage(o: PackageOptions): Promise<{ bytes: Uint8
     ...(o.formats.includes('pdf') ? ['  financial_statements.pdf     Profit and loss, balance sheet, trial balance, owner equity'] : []),
     ...(o.formats.includes('xlsx') ? ['  workbook.xlsx                All reports and detail, one sheet each'] : []),
     ...(o.formats.includes('csv') ? ['  csv/                         Each report and detail file as CSV'] : []),
-    ...(o.includeDocuments ? ['  documents/                   Documents dated in the period, plus formation, agreement and tax documents'] : []),
+    ...(o.includeDocuments ? ['  documents/                   Documents dated in the period, plus formation, agreement and tax documents',
+      '  receipts/                    Receipts and bills for expenses dated in the period'] : []),
     '',
   ]
 
@@ -114,7 +115,10 @@ export async function buildCpaPackage(o: PackageOptions): Promise<{ bytes: Uint8
         const { data, error } = await db().storage.from('documents').download(v.storage_path)
         if (error || !data) { warnings.push(`${e.legal_name}: could not add "${d.title}".`); continue }
         const ext = v.file_name.includes('.') ? v.file_name.slice(v.file_name.lastIndexOf('.')) : ''
-        files[`${folder}/documents/${fileSafe(d.category)}_${fileSafe(d.title)}_${d.id.slice(0, 6)}${ext}`] = new Uint8Array(await data.arrayBuffer())
+        const path = d.category === 'receipt'
+          ? `${folder}/receipts/${fileSafe(d.title)}_${d.id.slice(0, 6)}${ext}`
+          : `${folder}/documents/${fileSafe(d.category)}_${fileSafe(d.title)}_${d.id.slice(0, 6)}${ext}`
+        files[path] = new Uint8Array(await data.arrayBuffer())
       }
     }
   }

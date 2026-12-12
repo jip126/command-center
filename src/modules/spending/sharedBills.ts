@@ -10,7 +10,7 @@ export type SharedBill = {
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
   source_transaction_id: string; voided_at: string | null; has_bill: boolean; replaced_by: string | null
-  financial_account_id: string | null; owner_treatment: string | null }
+  financial_account_id: string | null; owner_treatment: string | null; bill_document_id?: string | null }
 /** Quick picks: each kind of shared bill and the category it posts to in every business. */
 export const billKinds = [
   { code: '7410', label: 'Phone' },

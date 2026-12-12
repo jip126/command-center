@@ -4,7 +4,7 @@ import { formatDate, daysFromToday, today } from '../../lib/dates'
 import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import {
-  categories, docTypeGroups, docTypeLabel, docTypes, formatBytes, latestPath, MAX_BYTES, openFile, useAddDocument, useAddVersion, useArchiveDocument,
+  categories, documentCategories, docTypeGroups, docTypeLabel, docTypes, formatBytes, latestPath, MAX_BYTES, openFile, useAddDocument, useAddVersion, useArchiveDocument,
   useDocuments, useVersions, type DocumentRow,
 } from './api'
 
@@ -35,11 +35,11 @@ export function Documents() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Documents" subtitle="Stored privately. Each new upload becomes a new version, and earlier versions are kept."
+      <PageHeader title="Documents" subtitle="Stored privately. Each new upload becomes a new version, and earlier versions are kept. Receipts and bills are kept with their expenses, not here."
         actions={<Button onClick={() => setAdding(true)}>Upload document</Button>} />
       <Card actions={<div className="flex gap-2">
         <Input className="w-48" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Select className="w-48" value={filter} onChange={(e) => setFilter(e.target.value)} options={[['', 'All categories'], ...categories]} />
+        <Select className="w-48" value={filter} onChange={(e) => setFilter(e.target.value)} options={[['', 'All categories'], ...documentCategories]} />
       </div>}>
         <Table head={['Document', ...(businessId ? [] : ['Business']), 'Type', 'Dated', 'Expires', 'Versions', '']}
           empty={docs.isLoading ? 'Loading…' : list.length === 0 ? 'No documents yet. Start with formation papers and the EIN letter.' : undefined}>

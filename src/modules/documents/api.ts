@@ -65,11 +65,14 @@ export const docTypeLabel = (code: string | null) => docTypes.find((t) => t.code
 
 export const MAX_BYTES = 50 * 1024 * 1024
 
+/** Receipts and bills are kept with their expenses, so Documents lists only the business's important papers. */
+export const documentCategories = categories.filter(([k]) => k !== 'receipt')
+
 export const useDocuments = (entityId?: string) =>
   useQuery({
     queryKey: ['documents', entityId ?? 'all'],
     queryFn: () => {
-      let q = db().from('document_list').select('*').is('archived_at', null)
+      let q = db().from('document_list').select('*').is('archived_at', null).neq('category', 'receipt')
       if (entityId) q = q.eq('entity_id', entityId)
       return unwrap<DocumentRow[]>(q.order('updated_at', { ascending: false }))
     },
@@ -164,4 +167,31 @@ export async function saveReceipt(entityId: string, expenseDetailId: string | st
     await unwrap(db().rpc('attach_receipt', { p_detail: d, p_document: id }))
   }
   return id
+}
+
+/** Opens the latest file of a document (a receipt or bill) in a new tab. */
+export async function openDocument(documentId: string) {
+  const v = await latestPath(documentId)
+  if (v) await openFile(v.storage_path, v.file_name)
+}
+
+export type UnattachedReceipt = { id: string; entity_id: string; title: string; document_date: string | null; created_at: string }
+
+/** Receipts stored for a business that are not on any expense yet. */
+export const useUnattachedReceipts = (entityId?: string) =>
+  useQuery({
+    queryKey: ['documents', 'unattached', entityId ?? 'all'],
+    queryFn: () => {
+      let q = db().from('unattached_receipts').select('*')
+      if (entityId) q = q.eq('entity_id', entityId)
+      return unwrap<UnattachedReceipt[]>(q.order('created_at', { ascending: false }))
+    },
+  })
+
+export function useAttachReceipt() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { detailId: string; documentId: string }) => unwrap(db().rpc('attach_receipt', { p_detail: v.detailId, p_document: v.documentId })),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['documents'] }); void qc.invalidateQueries({ queryKey: ['expenses'] }) },
+  })
 }

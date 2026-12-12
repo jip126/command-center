@@ -5,7 +5,7 @@ import { formatMoney, parseMoney, sum, toDecimal, type Cents } from '../../lib/m
 import { Badge, Button, Card, Dialog, DialogFooter, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { byBusinessName } from '../entities/types'
-import { saveReceipt, MAX_BYTES } from '../documents/api'
+import { openDocument, saveReceipt, MAX_BYTES } from '../documents/api'
 import { isAutoPersonal, isPersonalChoice, payFromValue, personalChoices, resolvePayFrom, useFinancialAccounts } from './api'
 import { ReceiptPicker } from './ReceiptPicker'
 import { parseBill } from './bill'
@@ -145,7 +145,7 @@ export function Codb() {
                               <button type="button" title="Edit this bill" className="tabular hover:text-accent hover:underline"
                                 onClick={() => setPaying({ bill: b, period: m, editing: ps[0] })}>{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</button>
                               {!b.needs_bill ? null : ps.every((p) => p.has_bill)
-                                ? <div className="text-xs text-good">Bill attached</div>
+                                ? <ViewBill payments={ps} />
                                 : <button type="button" className="block w-full text-right text-xs text-attention underline"
                                     onClick={() => setAttaching({ bill: b, month: m, kind: 'attach', payments: ps })}>Attach bill</button>}
                             </div>
@@ -217,6 +217,20 @@ function AttachBill({ need, onClose }: { need: Need; onClose: () => void }) {
   )
 }
 
+/** "Bill attached" that opens the stored bill. */
+function ViewBill({ payments, align = 'right' }: { payments: SharedBillPayment[]; align?: 'left' | 'right' }) {
+  const [error, setError] = useState<unknown>(null)
+  const doc = payments.find((p) => p.bill_document_id)?.bill_document_id
+  if (!doc) return <div className={`text-xs text-good ${align === "left" ? "text-left" : "text-right"}`}>Bill attached</div>
+  return (
+    <>
+      <button type="button" title="Open the bill" className={`block w-full text-xs text-good underline hover:text-accent ${align === "left" ? "text-left" : "text-right"}`}
+        onClick={() => { setError(null); openDocument(doc).catch(setError) }}>View bill</button>
+      {error != null && <ErrorNote error={error} />}
+    </>
+  )
+}
+
 function PaymentHistory({ bill, onEdit }: { bill: SharedBill; onEdit: (p: SharedBillPayment) => void }) {
   const payments = useBillPaymentHistory(bill.id)
   const remove = useVoidSharedBillPayment()
@@ -231,7 +245,7 @@ function PaymentHistory({ bill, onEdit }: { bill: SharedBill; onEdit: (p: Shared
             <span className="w-32 font-medium">{monthLabel(p.period_month, true)}</span>
             <span className="w-32 text-muted">Paid {formatDate(p.paid_on)}</span>
             <span className={`tabular w-24 text-right ${p.voided_at ? 'text-muted line-through' : ''}`}>{money(p.amount_minor)}</span>
-            <span className="flex-1 text-muted">{p.voided_at ? 'Removed' : p.has_bill ? 'Bill attached' : bill.needs_bill ? 'No bill attached' : ''}</span>
+            <span className="flex-1 text-muted">{p.voided_at ? 'Removed' : p.has_bill ? <ViewBill payments={[p]} align="left" /> : bill.needs_bill ? 'No bill attached' : ''}</span>
             {!p.voided_at && <Button variant="quiet" onClick={() => onEdit(p)}>Edit</Button>}
             {!p.voided_at && (
               <Button variant="quiet" disabled={remove.isPending}
@@ -429,7 +443,9 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
     <Dialog open title={editing ? `Edit the ${bill.name} bill` : `Log the ${bill.name} bill`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {editing?.has_bill ? (
-          <p className="rounded-lg bg-good-soft px-3 py-2 text-sm">The attached bill stays with it. Each business's books are updated to match.</p>
+          <p className="rounded-lg bg-good-soft px-3 py-2 text-sm">The attached bill stays with it. Each business's books are updated to match.
+            {editing.bill_document_id && <> <button type="button" className="font-medium text-accent underline"
+              onClick={() => void openDocument(editing.bill_document_id!)}>View the bill</button></>}</p>
         ) : (
           <>
             <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
