@@ -12,7 +12,7 @@ import { parseBill } from './bill'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, sharesOf, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
-  useSharedBillPayments, useSharedBills, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
+  useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
 const statusLabel = { active: 'Active', paused: 'Paused', ended: 'Ended' } as const
@@ -61,7 +61,7 @@ export function Codb() {
   const thisMonth = months[months.length - 1]
   const payments = useSharedBillPayments(months[0])
   const [editing, setEditing] = useState<Partial<SharedBill> | null>(null)
-  const [paying, setPaying] = useState<{ bill: SharedBill; period: string } | null>(null)
+  const [paying, setPaying] = useState<{ bill: SharedBill; period: string; editing?: SharedBillPayment } | null>(null)
   const [attaching, setAttaching] = useState<Need | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [showEnded, setShowEnded] = useState(false)
@@ -142,7 +142,8 @@ export function Codb() {
                         <td key={m} className="whitespace-nowrap px-1.5 py-2.5 text-right align-top">
                           {ps.length ? (
                             <div>
-                              <span className="tabular">{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</span>
+                              <button type="button" title="Edit this bill" className="tabular hover:text-accent hover:underline"
+                                onClick={() => setPaying({ bill: b, period: m, editing: ps[0] })}>{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</button>
                               {ps.every((p) => p.has_bill)
                                 ? <div className="text-xs text-good">Bill attached</div>
                                 : <button type="button" className="block w-full text-right text-xs text-attention underline"
@@ -158,7 +159,7 @@ export function Codb() {
                       )
                     })}
                   </tr>
-                  {open === b.id && <tr><td colSpan={months.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} /></td></tr>}
+                  {open === b.id && <tr><td colSpan={months.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} onEdit={(p) => setPaying({ bill: b, period: p.period_month, editing: p })} /></td></tr>}
                 </Fragment>
               ))}
               {!bills.isLoading && untracked.map((k) => (
@@ -178,7 +179,7 @@ export function Codb() {
         <button type="button" className="mt-3 text-sm text-muted underline" onClick={() => setShowEnded(!showEnded)}>{showEnded ? 'Hide ended items' : 'Show ended items'}</button>
       )}
       {editing && <BillForm initial={editing} onClose={() => setEditing(null)} />}
-      {paying && <PayBill bill={paying.bill} period={paying.period} onClose={() => setPaying(null)} />}
+      {paying && <PayBill bill={paying.bill} period={paying.period} editing={paying.editing} onClose={() => setPaying(null)} />}
       {attaching && <AttachBill need={attaching} onClose={() => setAttaching(null)} />}
       {uploading && <UploadBills bill={uploading} onClose={() => setUploading(null)} />}
     </div>
@@ -216,7 +217,7 @@ function AttachBill({ need, onClose }: { need: Need; onClose: () => void }) {
   )
 }
 
-function PaymentHistory({ bill }: { bill: SharedBill }) {
+function PaymentHistory({ bill, onEdit }: { bill: SharedBill; onEdit: (p: SharedBillPayment) => void }) {
   const payments = useBillPaymentHistory(bill.id)
   const remove = useVoidSharedBillPayment()
   const list = payments.data ?? []
@@ -231,6 +232,7 @@ function PaymentHistory({ bill }: { bill: SharedBill }) {
             <span className="w-32 text-muted">Paid {formatDate(p.paid_on)}</span>
             <span className={`tabular w-24 text-right ${p.voided_at ? 'text-muted line-through' : ''}`}>{money(p.amount_minor)}</span>
             <span className="flex-1 text-muted">{p.voided_at ? 'Removed' : p.has_bill ? 'Bill attached' : 'No bill attached'}</span>
+            {!p.voided_at && <Button variant="quiet" onClick={() => onEdit(p)}>Edit</Button>}
             {!p.voided_at && (
               <Button variant="quiet" disabled={remove.isPending}
                 onClick={() => { if (confirm('Remove this payment? Every business\'s share is reversed in its books.')) remove.mutate(p.payment_id) }}>Remove</Button>
@@ -378,11 +380,15 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
   )
 }
 
-function PayBill({ bill, period, onClose }: { bill: SharedBill; period: string; onClose: () => void }) {
+function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period: string; editing?: SharedBillPayment; onClose: () => void }) {
   const accounts = useFinancialAccounts()
   const entities = useEntities()
   const pay = usePaySharedBill()
-  const [f, setF] = useState({
+  const update = useUpdateSharedBillPayment()
+  const [f, setF] = useState(editing ? {
+    amount: toDecimal(BigInt(editing.amount_minor)), date: editing.paid_on, account: editing.financial_account_id ?? '',
+    owner: (editing.owner_treatment ?? '') as '' | 'contribution' | 'due_to_owner', month: editing.period_month.slice(0, 7),
+  } : {
     amount: bill.typical_amount_minor ? toDecimal(BigInt(bill.typical_amount_minor)) : '',
     date: today(), account: bill.paying_financial_account_id ?? '', owner: '' as '' | 'contribution' | 'due_to_owner',
     month: period.slice(0, 7),
@@ -403,7 +409,8 @@ function PayBill({ bill, period, onClose }: { bill: SharedBill; period: string; 
     setSaving(true); setProblem(null)
     try {
       const account = await resolvePayFrom(f.account, accounts.data ?? [])
-      const { lines } = await pay.mutateAsync({ bill: bill.id, date: f.date, amountMinor: cents, account, ownerTreatment: personal ? f.owner || null : null, period: `${f.month}-01` })
+      const input = { date: f.date, amountMinor: cents, account, ownerTreatment: personal ? f.owner || null : null, period: `${f.month}-01` }
+      const { lines } = editing ? await update.mutateAsync({ payment: editing.payment_id, ...input }) : await pay.mutateAsync({ bill: bill.id, ...input })
       if (receipt) {
         try {
           for (const l of lines) await saveReceipt(l.entity_id, l.id, receipt, `Bill: ${bill.name} ${monthLabel(`${f.month}-01`, true)}`, f.date)
@@ -414,13 +421,19 @@ function PayBill({ bill, period, onClose }: { bill: SharedBill; period: string; 
   }
 
   return (
-    <Dialog open title={`Log the ${bill.name} bill`} onClose={onClose}>
+    <Dialog open title={editing ? `Edit the ${bill.name} bill` : `Log the ${bill.name} bill`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
-          const g = parseBill(text)
-          setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ?? x.month, date: g.month ? paidDateGuess(g.dueDate) : x.date }))
-        }} />
-        {!receipt && <p className="-mt-2 text-xs text-muted">The amount and month are read from the bill. Check them before saving.</p>}
+        {editing?.has_bill ? (
+          <p className="rounded-lg bg-good-soft px-3 py-2 text-sm">The attached bill stays with it. Each business's books are updated to match.</p>
+        ) : (
+          <>
+            <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
+              const g = parseBill(text)
+              setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ?? x.month, date: g.month ? paidDateGuess(g.dueDate) : x.date }))
+            }} />
+            {!receipt && <p className="-mt-2 text-xs text-muted">The amount and month are read from the bill. Check them before saving.</p>}
+          </>
+        )}
         <Field label="Bill for" hint="The month this bill covers">
           <Input type="month" required value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} />
         </Field>
@@ -459,7 +472,7 @@ function PayBill({ bill, period, onClose }: { bill: SharedBill; period: string; 
         )}
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose}>{receiptError != null ? 'Close' : 'Cancel'}</Button>
-          <Button type="submit" disabled={saving || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{saving ? 'Saving…' : 'Save bill'}</Button>
+          <Button type="submit" disabled={saving || receiptError != null || (!!receipt && receipt.size > MAX_BYTES)}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Save bill'}</Button>
         </DialogFooter>
       </form>
     </Dialog>

@@ -9,7 +9,8 @@ export type SharedBill = {
   shared_bill_members: { entity_id: string; weight: number }[]
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
-  source_transaction_id: string; voided_at: string | null; has_bill: boolean }
+  source_transaction_id: string; voided_at: string | null; has_bill: boolean; replaced_by: string | null
+  financial_account_id: string | null; owner_treatment: string | null }
 /** Quick picks: each kind of shared bill and the category it posts to in every business. */
 export const billKinds = [
   { code: '7410', label: 'Phone' },
@@ -63,13 +64,13 @@ export const useSharedBillPayments = (fromMonth: string) =>
   useQuery({
     queryKey: ['shared_bill_payments', fromMonth],
     queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payment_status').select('*').gte('period_month', fromMonth)
-      .is('voided_at', null).order('paid_on', { ascending: false })),
+      .is('voided_at', null).is('replaced_by', null).order('paid_on', { ascending: false })),
   })
 
 export const useBillPaymentHistory = (billId: string) =>
   useQuery({
     queryKey: ['shared_bill_history', billId],
-    queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payment_status').select('*').eq('bill_id', billId)
+    queryFn: () => unwrap<SharedBillPayment[]>(db().from('shared_bill_payment_status').select('*').eq('bill_id', billId).is('replaced_by', null)
       .order('period_month', { ascending: false }).order('paid_on', { ascending: false }).limit(36)),
   })
 
@@ -115,6 +116,22 @@ export function usePaySharedBill() {
       const pay = await unwrap<{ source_transaction_id: string }>(db().from('shared_bill_payments').select('source_transaction_id').eq('id', paymentId).single())
       const lines = await paymentLines(pay.source_transaction_id)
       return { paymentId, lines }
+    },
+    onSuccess: () => invalidate(qc),
+  })
+}
+
+/** Changes a logged bill: its entries are reversed and recorded again; the attached bill is kept. */
+export function useUpdateSharedBillPayment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (p: { payment: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string }) => {
+      const paymentId = await unwrap<string>(db().rpc('update_shared_bill_payment', {
+        p_payment: p.payment, p_date: p.date, p_amount_minor: p.amountMinor.toString(), p_account: p.account,
+        p_owner_treatment: p.ownerTreatment, p_period: p.period,
+      }))
+      const pay = await unwrap<{ source_transaction_id: string }>(db().from('shared_bill_payments').select('source_transaction_id').eq('id', paymentId).single())
+      return { paymentId, lines: await paymentLines(pay.source_transaction_id) }
     },
     onSuccess: () => invalidate(qc),
   })

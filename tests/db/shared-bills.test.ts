@@ -127,3 +127,25 @@ test('CODB: a payment is logged against its month, and a missing or unattached b
     expect(n.some((t) => t.startsWith('codb_attach Electricity: attach the'))).toBe(true)
   })
 })
+
+test('a logged bill can be edited: books reversed and re-recorded, bill copy and due date kept', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q, { code: '7410', due: '2027-02-15' })
+    const pay = (await q(`select pay_shared_bill($1, '2026-11-20', 9000, null, 'due_to_owner', '2026-11-01') as id`, [bill])).rows[0].id
+    const doc = (await q(`select create_document($1, 'Bill', 'receipt', false, null, null, null) as id`, [alpha])).rows[0].id
+    const line = (await q(`select d.id from expense_details d join shared_bill_payments p on p.source_transaction_id = d.source_transaction_id
+                           where p.id = $1 and d.entity_id = $2`, [pay, alpha])).rows[0].id
+    await q('select attach_receipt($1, $2)', [line, doc])
+    const fresh = (await q(`select update_shared_bill_payment($1, '2026-11-25', 9300, $2, 'due_to_owner', '2026-11-01') as id`, [pay, card])).rows[0].id
+    const rows = (await q(`select payment_id, paid_on::text as d, amount_minor::int as a, has_bill, replaced_by from shared_bill_payment_status where bill_id = $1`, [bill])).rows
+    const now = rows.find((r) => r.payment_id === fresh)!
+    expect([now.d, now.a]).toEqual(['2026-11-25', 9300])
+    expect(rows.find((r) => r.payment_id === pay)!.replaced_by).toBe(fresh)
+    const docNow = (await q(`select d.receipt_document_id from expense_details d join shared_bill_payments p on p.source_transaction_id = d.source_transaction_id
+                             where p.id = $1 and d.entity_id = $2 and d.status = 'posted'`, [fresh, alpha])).rows[0].receipt_document_id
+    expect(docNow).toBe(doc)
+    const net = (await q(`select sum(amount_minor)::int as n from expense_register where account_code = '7410' and entity_id in ($1, $2, $3)`, [alpha, beta, gamma])).rows[0].n
+    expect(net).toBe(9300)
+    expect((await q('select next_due_date::text as d from shared_bills where id = $1', [bill])).rows[0].d).toBe('2027-03-15')
+  })
+})
