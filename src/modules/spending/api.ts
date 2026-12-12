@@ -30,6 +30,8 @@ export type ExpenseLine = {
   subtype: string; product_id: string | null; amount_minor: number; memo: string | null; vendor: string | null
   paid_by: string | null; owner_treatment: string | null; expense_detail_id: string | null
   source_transaction_id: string | null; counterparty_entity_id: string | null; receipt_document_id: string | null
+  /** A voided line or its reversal: the pair cancels out and is hidden unless asked for. */
+  is_voided?: boolean | null
 }
 export type Product = { id: string; entity_id: string; name: string; product_type: string; development_status: string }
 export type Subscription = {

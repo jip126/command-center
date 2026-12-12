@@ -74,7 +74,11 @@ function Register({ entityId }: { entityId?: string }) {
   }
   const all = expenses.data ?? []
   const months = [...new Set(all.map((e) => e.entry_date.slice(0, 7)))].sort().reverse()
-  const rows = all.filter((e) => !month || e.entry_date.startsWith(month))
+  const [showVoided, setShowVoided] = useState(false)
+  const inMonth = all.filter((e) => !month || e.entry_date.startsWith(month))
+  // A voided line and its reversal cancel out; hiding both leaves the total unchanged.
+  const voidedCount = inMonth.filter((e) => e.is_voided).length
+  const rows = showVoided ? inMonth : inMonth.filter((e) => !e.is_voided)
   const total = rows.reduce((s, e) => s + BigInt(e.amount_minor), 0n)
   const ename = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? ''
   const paidBy: Record<string, string> = { entity_account: 'Business account', owner_personal: 'You personally', other_entity: 'Related business' }
@@ -93,9 +97,10 @@ function Register({ entityId }: { entityId?: string }) {
             {!entityId && <Td>{ename(e.entity_id)}</Td>}
             <Td>{e.account_name}</Td>
             <Td>{products.data?.find((p) => p.id === e.product_id)?.name ?? '—'}</Td>
-            <Td className="text-muted">{e.paid_by ? paidBy[e.paid_by] : e.amount_minor < 0 ? 'Reversal' : '—'}</Td>
+            <Td className="text-muted">{e.is_voided ? (e.amount_minor < 0 ? 'Reversal' : 'Voided') : e.paid_by ? paidBy[e.paid_by] : e.amount_minor < 0 ? 'Reversal' : '—'}</Td>
             <Td className="tabular text-right">{formatMoney(BigInt(e.amount_minor))}</Td>
             <Td className="whitespace-nowrap text-right">
+              {e.is_voided ? null : <>
               {e.receipt_document_id ? (
                 <Button variant="quiet" onClick={() => void viewReceipt(e.receipt_document_id!)}>Receipt</Button>
               ) : e.expense_detail_id && e.amount_minor > 0 && (
@@ -114,10 +119,16 @@ function Register({ entityId }: { entityId?: string }) {
                   Void
                 </Button>
               )}
+              </>}
             </Td>
           </tr>
         ))}
       </Table>
+      {voidedCount > 0 && (
+        <button type="button" className="mt-3 text-sm text-muted underline" onClick={() => setShowVoided(!showVoided)}>
+          {showVoided ? 'Hide changed and removed entries' : `Show ${voidedCount} changed or removed ${voidedCount === 1 ? 'entry' : 'entries'} (they cancel out)`}
+        </button>
+      )}
       <ErrorNote error={voidExpense.error ?? receiptError} />
       {splitting && <AllocationDialog transaction={splitting.txn} total={splitting.total} onClose={() => setSplitting(null)} />}
     </Card>
