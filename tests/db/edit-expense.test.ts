@@ -62,3 +62,27 @@ test('bank rows keep their amount; split lines change amounts only through Split
     expect((await q(`select coalesce(sum(amount_minor),0)::int as a from expense_register where entity_id = $1 and account_code = '7110' and entry_date = '2026-12-05'`, [alpha])).rows[0].a).toBe(600)
   })
 })
+
+test('a one-business expense can become shared, and a shared one can go back to one business', async () => {
+  await as(db, owner, async (q) => {
+    const d = (await q(`select record_manual_expense($1, '2026-12-09', 3000, 'Internet', $2, ${acct('7200', alpha)}, null, 'ISP', null, null, null, false) as id`, [card, alpha])).rows[0].id
+    const doc = (await q(`select create_document($1, 'Bill', 'receipt', false, null, null, null) as id`, [alpha])).rows[0].id
+    await q(`select attach_receipt($1, $2)`, [d, doc])
+    const lines = (await q(`select json_build_array(
+        json_build_object('entity', $1::text, 'expense_account', ${acct('7200', alpha)}, 'amount_minor', '1500'),
+        json_build_object('entity', $2::text, 'expense_account', ${acct('7200', beta)}, 'amount_minor', '1500')) as l`, [alpha, beta])).rows[0].l
+    const ids = (await q(`select reshare_expense($1, $2::jsonb, 'ISP') as ids`, [d, JSON.stringify(lines)])).rows[0].ids
+    expect(ids).toHaveLength(2)
+    const sum = async (e: string) => (await q(`select coalesce(sum(amount_minor), 0)::int as a from expense_register where entity_id = $1 and entry_date = '2026-12-09'`, [e])).rows[0].a
+    expect([await sum(alpha), await sum(beta)]).toEqual([1500, 1500])
+    expect((await q(`select receipt_document_id from expense_details where id = $1`, [ids[0]])).rows[0].receipt_document_id).toBe(doc)
+    // Uneven shares are refused.
+    await q('savepoint s')
+    const bad = JSON.stringify([{ ...lines[0], amount_minor: '1000' }, lines[1]])
+    await expect(q(`select reshare_expense($1, $2::jsonb)`, [ids[0], bad])).rejects.toThrow(/add up to 25.00/)
+    await q('rollback to savepoint s')
+    // Back to Beta alone, with a new amount.
+    await q(`select reshare_expense($1, $2::jsonb, 'ISP', null, null, null, 3200)`, [ids[1], JSON.stringify([lines[1]])])
+    expect([await sum(alpha), await sum(beta)]).toEqual([0, 3200])
+  })
+})

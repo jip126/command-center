@@ -430,9 +430,11 @@ export const useExpenseDetail = (id: string | null) =>
       const d = await unwrap<ExpenseDetail>(db().from('expense_details')
         .select('id, entity_id, expense_account_id, product_id, vendor, owner_treatment, notes, line_no, receipt_document_id, source_transaction_id, source_transactions(source, transaction_date, amount_minor, financial_account_id, description)')
         .eq('id', id!).single())
-      const lines = await unwrap<{ id: string }[]>(db().from('expense_details').select('id').eq('source_transaction_id', d.source_transaction_id).eq('status', 'posted'))
+      const lines = await unwrap<{ id: string; entity_id: string; expense_account_id: string; amount_minor: number | null }[]>(db().from('expense_details')
+        .select('id, entity_id, expense_account_id, amount_minor').eq('source_transaction_id', d.source_transaction_id).eq('status', 'posted').order('line_no'))
       const mileage = await unwrap<{ id: string }[]>(db().from('trip_days').select('id').eq('expense_detail_id', d.id))
-      return { ...d, split: lines.length > 1, mileage: mileage.length > 0 }
+      const tripItem = await unwrap<{ id: string }[]>(db().from('trip_items').select('id').eq('expense_detail_id', d.id))
+      return { ...d, lines, split: lines.length > 1, mileage: mileage.length > 0, onTrip: mileage.length + tripItem.length > 0 }
     },
   })
 export function useEditExpense() {
@@ -444,6 +446,18 @@ export function useEditExpense() {
         p_detail: v.detail, p_entity: v.entity, p_expense_account: v.expenseAccount, p_product: v.product, p_vendor: v.vendor,
         p_owner_treatment: v.ownerTreatment, p_notes: v.notes, p_date: v.date, p_amount_minor: v.amountMinor?.toString() ?? null,
         p_account: v.account, p_description: v.description,
+      })),
+    onSuccess: () => invalidateSpending(qc),
+  })
+}
+export function useReshareExpense() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { detail: string; lines: { entity: string; expense_account: string; amount_minor: string; product: string | null }[]
+      vendor: string | null; ownerTreatment: string | null; notes: string | null; date: string | null; amountMinor: bigint | null; account: string | null; description: string | null }) =>
+      unwrap<string[]>(db().rpc('reshare_expense', {
+        p_detail: v.detail, p_lines: v.lines, p_vendor: v.vendor, p_owner_treatment: v.ownerTreatment, p_notes: v.notes,
+        p_date: v.date, p_amount_minor: v.amountMinor?.toString() ?? null, p_account: v.account, p_description: v.description,
       })),
     onSuccess: () => invalidateSpending(qc),
   })
