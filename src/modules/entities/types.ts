@@ -6,7 +6,7 @@ export type Stage = (typeof stages)[number][0]
 export const stageLabel = (s: string) => stages.find(([k]) => k === s)?.[1] ?? s
 
 export const formationStatuses = [
-  ['not_formed', 'Not formed yet'], ['in_formation', 'Formation filed'], ['formed', 'Formed'], ['dissolved', 'Dissolved'],
+  ['not_formed', 'Not formed yet'], ['formed', 'Formed'], ['dissolved', 'Dissolved'],
 ] as const
 export type FormationStatus = (typeof formationStatuses)[number][0]
 export const formationLabel = (s: string) => formationStatuses.find(([k]) => k === s)?.[1] ?? s

@@ -1,5 +1,5 @@
 // Per-business standing: revenue versus expenses, lifetime or for one calendar year,
-// and whether the monthly result is moving toward profit. Pure, so it is unit tested.
+// month by month. Pure, so it is unit tested.
 import type { CashFlowMonth } from './api'
 
 export type MonthPoint = { month: string; inn: bigint; out: bigint; net: bigint; running: bigint }
@@ -8,9 +8,6 @@ export type Standing = {
   /** Revenue as a whole percent of expenses, or null when nothing was spent. */
   covers: number | null
   months: MonthPoint[]
-  trend: 'improving' | 'slipping' | 'steady' | 'too_early'
-  /** Change in average monthly net, last 3 months against the 3 before. */
-  trendDelta: bigint
 }
 
 /** Every month from `from` to `to` inclusive, as YYYY-MM. */
@@ -47,21 +44,7 @@ export function standing(rows: CashFlowMonth[], year: number | null, current: st
   const out = months.reduce((a, p) => a + p.out, 0n)
   const covers = out > 0n ? Number((inn * 100n) / out) : null
 
-  // Trend uses the most recent months up to `current`, whatever the period shown.
-  const recent = monthRange(first < current ? first : current, current).slice(-6)
-  const netOf = (m: string) => BigInt(byMonth.get(m)?.in_minor ?? 0) - BigInt(byMonth.get(m)?.out_minor ?? 0)
-  let trend: Standing['trend'] = 'too_early'
-  let trendDelta = 0n
-  if (recent.length >= 4 && rows.length > 0) {
-    const half = Math.floor(recent.length / 2)
-    const before = recent.slice(0, recent.length - half)
-    const after = recent.slice(-half)
-    const avg = (ms: string[]) => ms.reduce((a, m) => a + netOf(m), 0n) / BigInt(ms.length)
-    trendDelta = avg(after) - avg(before)
-    // Under a dollar a month either way counts as steady.
-    trend = trendDelta > 100n ? 'improving' : trendDelta < -100n ? 'slipping' : 'steady'
-  }
-  return { inn, out, net: inn - out, covers, months, trend, trendDelta }
+  return { inn, out, net: inn - out, covers, months }
 }
 
 /** Calendar years that have any activity, newest first, always including `currentYear`. */
