@@ -126,9 +126,9 @@ describe('Entities that are not formed yet', () => {
     expect(row).toEqual({ formation_status: 'not_formed', entity_type_id: null })
   })
 
-  test('a formed entity must record its type and jurisdiction', async () => {
-    await expect(as(db, alice, (q) => q(`select create_legal_entity('Half Formed LLC', 'formation', 'formed')`)))
-      .rejects.toThrow(/formed_entities_have_formation_details/)
+  test('Formation filed is no longer a legal status', async () => {
+    await expect(as(db, alice, (q) => q(`select create_legal_entity('Half Formed LLC', 'formation', 'in_formation')`)))
+      .rejects.toThrow(/no_formation_filed/)
   })
 })
 
@@ -144,7 +144,7 @@ describe('Scenarios 3 and 4: future holding company and ownership history', () =
       const before = (await q('select count(*)::int as n from journal_entries')).rows[0].n
 
       // Years later a holding company is formed and takes over ownership.
-      const holdco = (await q(`select create_legal_entity('Alice Holdings Inc', 'formation', 'in_formation') as id`)).rows[0].id
+      const holdco = (await q(`select create_legal_entity('Alice Holdings Inc', 'formation', 'not_formed') as id`)).rows[0].id
       // The new holding company is also owned by Alice automatically, from the day it was added.
       expect((await q('select owner_party_id from ownership_interests where owned_entity_id = $1', [holdco])).rows
         .map((r) => r.owner_party_id)).toEqual([person])

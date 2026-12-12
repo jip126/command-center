@@ -61,7 +61,7 @@ export function CompanyInfo() {
         <div className="h-6" />
         <Card title="Legal and accounting">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Legal status"><Select options={formationStatuses} value={f.formation_status} onChange={set('formation_status')} /></Field>
+            <Field label="Legal status" hint="Becomes Formed when the articles are logged in Documents"><Select options={formationStatuses} value={f.formation_status} onChange={set('formation_status')} /></Field>
             <Field label="Entity type">
               <Select value={f.entity_type_id ?? ''} onChange={set('entity_type_id')}
                 options={[['', 'Not decided'], ...(types.data ?? []).map((t) => [t.id, t.name] as const)]} />

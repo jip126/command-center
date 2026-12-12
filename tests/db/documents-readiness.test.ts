@@ -51,6 +51,24 @@ describe('Documents', () => {
     })
   })
 
+  test('logging the articles makes a business Formed; Formation filed is gone', async () => {
+    const later = await createEntity(db, owner, 'Later Co', { formation_status: 'not_formed', stage: 'formation' })
+    await db.admin.query(`update legal_entities set entity_type_id = null, formation_date = null where id = $1`, [later])
+    await as(db, owner, async (q) => {
+      await q('savepoint s')
+      await expect(q(`update legal_entities set formation_status = 'in_formation' where id = $1`, [later])).rejects.toThrow(/no_formation_filed/)
+      await q('rollback to savepoint s')
+      const doc = (await q(`select create_document($1, 'Articles', 'formation', false, '2026-11-02', null, null, 'articles_of_organization') as id`, [later])).rows[0].id
+      expect((await q(`select formation_status from legal_entities where id = $1`, [later])).rows[0].formation_status).toBe('not_formed')
+      const p = path(later, doc)
+      await q(`insert into storage.objects (bucket_id, name) values ('documents', $1)`, [p])
+      await q(`select add_document_version($1, $2, 'articles.pdf', 'application/pdf', 1000, $3)`, [doc, p, 'c'.repeat(64)])
+      const e = (await q(`select e.formation_status, e.formation_date::text, t.code from legal_entities e
+        left join entity_types t on t.id = e.entity_type_id where e.id = $1`, [later])).rows[0]
+      expect(e).toEqual({ formation_status: 'formed', formation_date: '2026-11-02', code: 'llc' })
+    })
+  })
+
   test('a file path must belong to the document and business', async () => {
     await as(db, owner, async (q) => {
       const doc = (await q(`select create_document($1, 'Receipt') as id`, [alpha])).rows[0].id

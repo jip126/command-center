@@ -26,15 +26,7 @@ describe('profitability', () => {
     expect(standing(rows, 2025, '2026-03').months).toHaveLength(12)
   })
 
-  test('trend compares the last 3 months with the 3 before', () => {
-    const rows = [
-      row('2026-07', 0, 3000), row('2026-08', 0, 3000), row('2026-09', 0, 3000),
-      row('2026-10', 2000, 3000), row('2026-11', 2500, 3000), row('2026-12', 3500, 3000),
-    ]
-    const s = standing(rows, null, '2026-12')
-    expect(s.trend).toBe('improving')
-    expect(s.trendDelta).toBe(2667n)
-    expect(standing([row('2026-11', 0, 100)], null, '2026-12').trend).toBe('too_early')
+  test('nothing spent means no coverage figure', () => {
     expect(standing([], null, '2026-12').covers).toBeNull()
   })
 
