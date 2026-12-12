@@ -149,3 +149,13 @@ test('a logged bill can be edited: books reversed and re-recorded, bill copy and
     expect((await q('select next_due_date::text as d from shared_bills where id = $1', [bill])).rows[0].d).toBe('2027-03-15')
   })
 })
+
+test('the expense list can hide a voided line and its reversal, which cancel out', async () => {
+  await as(db, owner, async (q) => {
+    const bill = await makeBill(q, { code: '7490', weights: [[alpha, 1]], due: null })
+    const pay = (await q(`select pay_shared_bill($1, '2026-11-02', 5000, null, 'due_to_owner') as id`, [bill])).rows[0].id
+    await q(`select update_shared_bill_payment($1, '2026-11-03', 4000, $2, 'due_to_owner', null)`, [pay, card])
+    const rows = (await q(`select amount_minor::int as a, is_voided from expense_register where account_code = '7490' and entity_id = $1 order by a`, [alpha])).rows
+    expect(rows).toEqual([{ a: -5000, is_voided: true }, { a: 4000, is_voided: false }, { a: 5000, is_voided: true }])
+  })
+})
