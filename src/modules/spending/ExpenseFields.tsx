@@ -16,10 +16,13 @@ export function ExpenseFields({ v, set, payerIsPersonal, allowShared = false }: 
   const accounts = useLedgerAccounts()
   const products = useProducts()
   const shared = v.entity === SHARED
-  // A shared cost is split across businesses; every business has the same chart, so the category is picked by code.
-  const firstEntity = entities.data?.[0]?.id
-  const categories = (accounts.data ?? []).filter((a) => a.entity_id === (shared ? firstEntity : v.entity) && a.account_type === 'expense')
-    .map((a) => ({ ...a, id: shared ? a.code : a.id }))
+  // A shared cost is split across businesses and its category is picked by code, so
+  // list every expense category any business has (not just the first business's,
+  // which may have none, e.g. a holding company).
+  const expense = (accounts.data ?? []).filter((a) => a.account_type === 'expense')
+  const categories = shared
+    ? [...new Map(expense.map((a) => [a.code, { ...a, id: a.code }])).values()].sort((a, b) => a.code.localeCompare(b.code))
+    : expense.filter((a) => a.entity_id === v.entity)
   const entityProducts = (products.data ?? []).filter((p) => p.entity_id === v.entity)
 
   return (

@@ -32,7 +32,10 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   const [sharedSaving, setSharedSaving] = useState(false)
   const [sharedError, setSharedError] = useState<unknown>(null)
   // Shared expense: which businesses share it, and (optionally) custom amounts.
-  const sharers = (entities.data ?? []).filter((e) => e.stage !== 'closed' && e.stage !== 'closing')
+  // Businesses with no expense categories of their own (none expected, but a holding
+  // company could be set up that way) can't take a share.
+  const hasChart = (id: string) => !ledger.data || ledger.data.some((a) => a.entity_id === id && a.account_type === 'expense')
+  const sharers = (entities.data ?? []).filter((e) => e.stage !== 'closed' && e.stage !== 'closing' && hasChart(e.id))
   const [left, setLeft] = useState<Set<string>>(new Set())
   const [custom, setCustom] = useState<Record<string, string> | null>(null)
   const [picking, setPicking] = useState(false)
