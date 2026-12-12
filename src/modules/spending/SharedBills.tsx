@@ -425,11 +425,11 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   // formed by that month's end share it; if none were, every business formed by then
   // does (the database applies the same rule).
   const monthEnd = (() => { const [y, m] = f.month.split('-').map(Number); return y && m ? new Date(y, m, 0).toLocaleDateString('en-CA') : f.date })()
-  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, monthEnd) }
+  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, monthEnd, entities.data) }
   const sharing = (() => {
     const own = bill.shared_bill_members.filter((m) => formed(m.entity_id)).map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
     if (own.length || !entities.data) return own
-    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, monthEnd)).map((e) => ({ entity_id: e.id, weight: 1 }))
+    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, monthEnd, entities.data)).map((e) => ({ entity_id: e.id, weight: 1 }))
   })()
   const skipped = entities.data ? bill.shared_bill_members.filter((m) => !formed(m.entity_id)) : []
   const shares = cents ? sharesOf(cents, sharing) : new Map<string, Cents>()

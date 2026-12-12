@@ -45,7 +45,7 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   // Last time it was shared: start with every business formed by the date.
   useEffect(() => {
     if (startWith === SHARED && !touched && entities.data && pick.ids.length === 0) {
-      const p = { ids: choices.filter((e) => !notYetFormed(e, f.date)).map((e) => e.id), custom: null }
+      const p = { ids: choices.filter((e) => !notYetFormed(e, f.date, entities.data)).map((e) => e.id), custom: null }
       setPickState(p)
       setV((x) => ({ ...x, entity: entityValue(p) }))
     }
@@ -58,7 +58,7 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   }
   const shared = v.entity === SHARED
   const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
-  const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date) : null }
+  const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date, entities.data) : null }
   const shareProblem = entities.data ? pickProblem(pick, total, reason, (id) => name(id)) : ''
   const payer = isPersonalChoice(f.account)
     ? { ownership: 'personal' as const, entity_id: null }

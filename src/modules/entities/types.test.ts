@@ -23,4 +23,13 @@ describe('formation dates', () => {
     expect(notYetFormed({ formation_date: null }, '2026-07-01')).toBe('Not formed yet')
     expect(notYetFormed({ formation_date: '2026-08-01' }, '2026-09-01')).toBeNull()
   })
+  it('before any business existed, the first business formed takes the cost', () => {
+    const all = [{ id: 'a', legal_name: 'Alpha', formation_date: '2026-03-01' }, { id: 'b', legal_name: 'Beta', formation_date: '2026-08-01' },
+                 { id: 'c', legal_name: 'Idea', formation_date: null }]
+    expect(existedOn(all[0], '2026-01-10', all)).toBe(true)
+    expect(existedOn(all[1], '2026-01-10', all)).toBe(false)
+    expect(existedOn(all[2], '2026-01-10', all)).toBe(false)
+    // Once Alpha exists, Beta still has to wait for its own date.
+    expect(existedOn(all[1], '2026-05-01', all)).toBe(false)
+  })
 })

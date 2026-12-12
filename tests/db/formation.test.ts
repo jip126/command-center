@@ -66,7 +66,9 @@ test('a CODB bill none of whose businesses existed yet goes to the businesses th
     for (const e of [beta, idea]) await q('insert into shared_bill_members (bill_id, entity_id) values ($1, $2)', [bill, e])
     await q(`select pay_shared_bill($1, '2026-07-01', 5000)`, [bill])
     expect(await posted(q)).toEqual([[alpha, 5000]])
-    await expect(fails(q, `select pay_shared_bill($1, '2025-07-01', 5000)`, [bill])).rejects.toThrow(/No business had been formed yet by July 2025/)
+    // Before any business was formed, the first business formed takes it.
+    await q(`select pay_shared_bill($1, '2025-07-01', 5000)`, [bill])
+    expect(await posted(q)).toEqual([[alpha, 10000]])
   })
 })
 
@@ -159,5 +161,20 @@ test('realigning re-splits CODB bills by their month, adding a business formed d
     expect((await q(`select count(*)::int as n from expenses_before_formation`)).rows[0].n).toBe(1)
     expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
     expect(await posted(q)).toEqual([[alpha, 1000]])
+  })
+})
+
+test('a cost from before any business existed goes to the first business formed', async () => {
+  await as(db, owner, async (q) => {
+    // Alpha (formed Jan 15, 2026) is the first business; nothing existed in 2025.
+    await q(`select record_manual_expense($1, '2025-06-01', 900, 'Logo', $2, ${acct('7220', alpha)}, null, 'Designer', null, null, null, false)`, [card, alpha])
+    await expect(fails(q, `select record_manual_expense($1, '2025-06-01', 900, 'Logo', $2, ${acct('7220', beta)}, null, 'Designer', null, null, null, false)`, [card, beta]))
+      .rejects.toThrow(/Beta Apps LLC was formed/)
+    // Logged to Beta back when its date said 2025, then corrected: it moves to Alpha.
+    await q(`update legal_entities set formation_date = '2025-01-01' where id = $1`, [beta])
+    await q(`select record_manual_expense($1, '2025-06-02', 700, 'Domain', $2, ${acct('7220', beta)}, null, 'Registrar', null, null, null, false)`, [card, beta])
+    await q(`update legal_entities set formation_date = '2026-08-01' where id = $1`, [beta])
+    expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
+    expect(await posted(q)).toEqual([[alpha, 1600]])
   })
 })

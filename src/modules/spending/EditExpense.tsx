@@ -58,7 +58,7 @@ function EditForm({ d, onClose }: { d: NonNullable<ReturnType<typeof useExpenseD
   const choices = (entities.data ?? []).filter((e) => (e.stage !== 'closed' && e.stage !== 'closing'
     && (!ledger.data || ledger.data.some((a) => a.entity_id === e.id && a.account_type === 'expense'))) || pick.ids.includes(e.id))
   const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
-  const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date) : null }
+  const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date, entities.data) : null }
   const shareProblem = entities.data && !d.onTrip ? pickProblem(pick, total, reason, (id) => name(id)) : ''
   const setPick = (p: BusinessPick) => {
     const next = entityValue(p)

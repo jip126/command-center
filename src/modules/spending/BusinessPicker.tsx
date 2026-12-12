@@ -20,7 +20,7 @@ export function BusinessPicker({ date, total, value, onChange, choices, problem,
 }) {
   const shares = pickShares(value, total)
   const several = value.ids.length > 1
-  const eligible = choices.filter((e) => !notYetFormed(e, date))
+  const eligible = choices.filter((e) => !notYetFormed(e, date, choices))
   const order = (ids: string[]) => choices.map((e) => e.id).filter((id) => ids.includes(id))
   const toggle = (id: string) => {
     const ids = value.ids.includes(id) ? value.ids.filter((x) => x !== id) : order([...value.ids, id])
@@ -49,7 +49,7 @@ export function BusinessPicker({ date, total, value, onChange, choices, problem,
       <ul className="divide-y divide-line rounded-lg border border-line text-sm">
         {choices.map((e) => {
           const on = value.ids.includes(e.id)
-          const why = notYetFormed(e, date)
+          const why = notYetFormed(e, date, choices)
           const share = shares.find((s) => s.id === e.id)
           return (
             <li key={e.id} className={`flex min-h-10 items-center gap-3 px-3 py-1.5 ${why && !on ? 'text-muted' : ''}`}>
