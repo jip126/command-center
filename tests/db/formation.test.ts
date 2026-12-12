@@ -66,7 +66,7 @@ test('a CODB bill none of whose businesses existed yet goes to the businesses th
     for (const e of [beta, idea]) await q('insert into shared_bill_members (bill_id, entity_id) values ($1, $2)', [bill, e])
     await q(`select pay_shared_bill($1, '2026-07-01', 5000)`, [bill])
     expect(await posted(q)).toEqual([[alpha, 5000]])
-    await expect(fails(q, `select pay_shared_bill($1, '2025-07-01', 5000)`, [bill])).rejects.toThrow(/No business had been formed yet on Jul 1, 2025/)
+    await expect(fails(q, `select pay_shared_bill($1, '2025-07-01', 5000)`, [bill])).rejects.toThrow(/No business had been formed yet by July 2025/)
   })
 })
 
@@ -120,5 +120,44 @@ test('a shared cost where none of its businesses existed goes evenly to those th
     expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
     const net = (await q(`select entity_id, sum(amount_minor)::int as a from expense_register where entry_date = '2026-07-12' group by entity_id having sum(amount_minor) <> 0`)).rows
     expect(net).toEqual([{ entity_id: alpha, a: 1000 }])
+  })
+})
+
+test('a CODB bill counts by the month it covers, not the date paid', async () => {
+  await as(db, owner, async (q) => {
+    const bill = (await q(`insert into shared_bills (name, category_code, paying_financial_account_id) values ('Internet', '7420', $1) returning id`, [card])).rows[0].id
+    for (const e of [alpha, beta]) await q('insert into shared_bill_members (bill_id, entity_id) values ($1, $2)', [bill, e])
+    // August's bill paid early, on Jul 20: Beta (formed Aug 1) shares it.
+    await q(`select pay_shared_bill($1, '2026-07-20', 1000, null, null, '2026-08-01')`, [bill])
+    expect(new Map(await posted(q))).toEqual(new Map([[alpha, 500], [beta, 500]]))
+    // July's bill paid late, on Aug 5: Beta doesn't.
+    await q(`select pay_shared_bill($1, '2026-08-05', 1000, null, null, '2026-07-01')`, [bill])
+    expect(await posted(q)).toEqual([[alpha, 1500], [beta, 500]])
+    expect((await q(`select count(*)::int as n from expenses_before_formation`)).rows[0].n).toBe(0)
+  })
+})
+
+test('realigning re-splits CODB bills by their month, adding a business formed during it', async () => {
+  await as(db, owner, async (q) => {
+    const bill = (await q(`insert into shared_bills (name, category_code, paying_financial_account_id) values ('Power', '7440', $1) returning id`, [card])).rows[0].id
+    for (const e of [alpha, beta]) await q('insert into shared_bill_members (bill_id, entity_id) values ($1, $2)', [bill, e])
+    // Logged while Beta had no formation date: Alpha alone.
+    await q(`update legal_entities set formation_date = null where id = $1`, [beta])
+    await q(`select pay_shared_bill($1, '2026-09-03', 1000, null, null, '2026-08-01')`, [bill])
+    expect(await posted(q)).toEqual([[alpha, 1000]])
+    // Beta's formation date is entered: Aug 10, during the month the bill covers.
+    await q(`update legal_entities set formation_date = '2026-08-10' where id = $1`, [beta])
+    expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
+    expect(new Map(await posted(q))).toEqual(new Map([[alpha, 500], [beta, 500]]))
+    // The payment still points at its expense lines.
+    expect((await q(`select count(*)::int as n from shared_bill_payments p join expense_details d
+      on d.source_transaction_id = p.source_transaction_id and d.status = 'posted' where p.bill_id = $1`, [bill])).rows[0].n).toBe(2)
+    // Nothing else to do the second time.
+    expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 0, needs_review: 0 })
+    // Moved later than the month: Beta comes off again.
+    await q(`update legal_entities set formation_date = '2026-09-01' where id = $1`, [beta])
+    expect((await q(`select count(*)::int as n from expenses_before_formation`)).rows[0].n).toBe(1)
+    expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
+    expect(await posted(q)).toEqual([[alpha, 1000]])
   })
 })
