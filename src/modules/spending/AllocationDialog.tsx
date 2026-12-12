@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { allocate, formatMoney, parseMoney, sum } from '../../lib/money'
 import { Button, Dialog, ErrorNote, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { useAllocation, useProducts, useSaveAllocation } from './api'
+import { useAllocation, useSaveAllocation } from './api'
 
 type Method = 'equal' | 'percentage' | 'fixed' | 'usage'
 type Row = { entity: string; product: string; value: string }
@@ -43,7 +43,6 @@ export function AllocationDialog({ transaction, subscription, total, onClose }: 
 }) {
   const existing = useAllocation({ transaction, subscription })
   const entities = useEntities()
-  const products = useProducts()
   const save = useSaveAllocation()
   const [edited, setEdited] = useState<{ method: Method; rows: Row[] } | null>(null)
 
@@ -88,12 +87,9 @@ export function AllocationDialog({ transaction, subscription, total, onClose }: 
       <Select className="mb-4" value={state.method} onChange={(e) => set({ method: e.target.value as Method })} options={methods} />
       <div className="space-y-2">
         {state.rows.map((r, i) => {
-          const productOptions = [['', 'Any product'] as const,
-            ...(products.data ?? []).filter((p) => p.entity_id === r.entity).map((p) => [p.id, p.name] as const)]
           return (
             <div key={i} className="flex items-center gap-2">
               <Select className="flex-1" value={r.entity} onChange={(e) => setRow(i, { entity: e.target.value, product: '' })} options={entityOptions} />
-              <Select className="w-40" value={r.product} onChange={(e) => setRow(i, { product: e.target.value })} options={productOptions} />
               {state.method !== 'equal' && (
                 <Input className="w-24 text-right tabular" inputMode="decimal" value={r.value}
                   placeholder={state.method === 'percentage' ? '%' : state.method === 'fixed' ? '0.00' : 'units'}
@@ -109,7 +105,7 @@ export function AllocationDialog({ transaction, subscription, total, onClose }: 
       <Button variant="quiet" className="mt-2" onClick={() => set({ rows: [...state.rows, { entity: '', product: '', value: '' }] })}>
         Add line
       </Button>
-      {(problem || duplicate) && <p className="mt-3 text-sm text-problem">{duplicate ? 'Each business and product pair can appear once.' : problem}</p>}
+      {(problem || duplicate) && <p className="mt-3 text-sm text-problem">{duplicate ? 'Each business can appear once.' : problem}</p>}
       <ErrorNote error={save.error} />
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose}>Cancel</Button>

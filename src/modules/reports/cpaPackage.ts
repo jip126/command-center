@@ -11,7 +11,7 @@ import { buildReport, reportList, type ReportKey } from './catalog'
 
 export type PackageOptions = {
   entities: LegalEntity[]; types: EntityType[]; period: Period; formats: ('pdf' | 'xlsx' | 'csv')[]
-  includeEin: boolean; includeDocuments: boolean; productName: (id: string | null) => string
+  includeEin: boolean; includeDocuments: boolean
   onProgress: (message: string) => void
 }
 
@@ -70,7 +70,7 @@ export async function buildCpaPackage(o: PackageOptions): Promise<{ bytes: Uint8
     const unreviewed = txns.filter((t) => t.review_status === 'unreviewed').length
     if (unreviewed > 0) warnings.push(`${e.legal_name}: ${unreviewed} transaction${unreviewed === 1 ? '' : 's'} still need review.`)
 
-    const data = { entity: e.legal_name, period: p, activity, ledger, expenses, productName: o.productName }
+    const data = { entity: e.legal_name, period: p, activity, ledger, expenses }
     const tables = reportList.map(([k]) => ({ key: k, table: buildReport(k, data) }))
     tables.push({ key: 'transactions' as ReportKey, table: transactionsTable(e.legal_name, p, txns) })
 

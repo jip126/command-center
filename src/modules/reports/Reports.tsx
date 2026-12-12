@@ -5,7 +5,6 @@ import { formatMoney, sum } from '../../lib/money'
 import { display, type ReportTable } from '../../lib/table'
 import { Button, Card, ErrorNote, Input, PageHeader, Select, Table, Td } from '../../ui/kit'
 import { useEntities, useEntity } from '../entities/api'
-import { useProducts } from '../spending/api'
 import { fetchActivity, useActivity, useExpenseRows, useLedger } from './api'
 import { profitAndLoss } from './build'
 import { buildReport, needsExpenses, needsLedger, reportList, type ReportKey } from './catalog'
@@ -79,7 +78,6 @@ export function Reports() {
 
 function BusinessReports({ entityId }: { entityId: string }) {
   const entity = useEntity(entityId)
-  const products = useProducts()
   const [period, setPeriod] = useState<{ preset: Preset; from: string; to: string }>({ preset: 'this_year', ...range('this_year') })
   const [report, setReport] = useState<ReportKey>('pnl')
   const [exportError, setExportError] = useState<unknown>(null)
@@ -90,7 +88,6 @@ function BusinessReports({ entityId }: { entityId: string }) {
   const loading = activity.isLoading || (needsLedger(report) && ledger.isLoading) || (needsExpenses(report) && expenses.isLoading)
   const table = !loading && activity.data ? buildReport(report, {
     entity: name, period: { from: period.from, to: period.to }, activity: activity.data, ledger: ledger.data, expenses: expenses.data,
-    productName: (id) => products.data?.find((p) => p.id === id)?.name ?? '',
   }) : null
 
   const doExport = (f: 'csv' | 'xlsx' | 'pdf') => {

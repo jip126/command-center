@@ -6,7 +6,7 @@ import { Badge, Button, Card, Dialog, ErrorNote, PageHeader, Select, Table, Td }
 import { useEntities } from '../entities/api'
 import {
   isCardPurchase, useExpenses, useFinancialAccounts, useMarkTransaction, usePostExpense, usePostOwnerEquity, usePostTransfer,
-  useProducts, useTransactions, useTransferCandidates, useVoidExpense, type Txn,
+  useTransactions, useTransferCandidates, useVoidExpense, type Txn,
 } from './api'
 import { AllocationDialog } from './AllocationDialog'
 import { EditExpense } from './EditExpense'
@@ -53,7 +53,6 @@ function Register({ entityId }: { entityId?: string }) {
   const expenses = useExpenses(entityId)
   const everyone = useExpenses()
   const entities = useEntities()
-  const products = useProducts()
   const [scope, setScope] = useState<'all' | 'own' | 'shared'>('all')
   // A payment whose lines land in more than one business is a shared expense.
   const sharedTxns = new Set<string>()
@@ -113,7 +112,7 @@ function Register({ entityId }: { entityId?: string }) {
       <Select className="w-44" value={month} onChange={(e) => setMonth(e.target.value)}
         options={[['', 'All dates'], ...months.map((m) => [m, m] as const)]} /></div>}
       title={`Total ${formatMoney(total)}`}>
-      <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Product', 'Paid by', 'Amount', '']}
+      <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Paid by', 'Amount', '']}
         empty={expenses.isLoading ? 'Loading…' : rows.length === 0 ? 'No expenses recorded yet. Zero revenue and low spending are normal at this stage.' : undefined}>
         {rows.map((e) => (
           <tr key={`${e.entry_id}-${e.account_id}`} title={e.expense_detail_id && e.amount_minor > 0 ? 'Open to edit' : undefined}
@@ -123,7 +122,6 @@ function Register({ entityId }: { entityId?: string }) {
             <Td>{e.vendor ?? e.memo}{isShared(e) && !e.is_voided && <span className="ml-2"><Badge tone="accent">Shared</Badge></span>}</Td>
             {!entityId && <Td>{ename(e.entity_id)}</Td>}
             <Td>{e.account_name}</Td>
-            <Td>{products.data?.find((p) => p.id === e.product_id)?.name ?? '—'}</Td>
             <Td className="text-muted">{e.is_voided ? (e.amount_minor < 0 ? 'Reversal' : 'Voided') : e.paid_by ? paidBy[e.paid_by] : e.amount_minor < 0 ? 'Reversal' : '—'}</Td>
             <Td className="tabular text-right">{formatMoney(BigInt(e.amount_minor))}</Td>
             <Td className="whitespace-nowrap text-right">
