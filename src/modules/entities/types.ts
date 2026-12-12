@@ -82,3 +82,20 @@ export const byBusinessName = <T extends { legal_name: string }>(a: T, b: T) =>
 
 // Until a business has launched, its dashboards lead with what is left to set it up.
 export const isPreLaunch = (e: { stage: string }) => ['development', 'formation', 'pre_launch'].includes(e.stage)
+
+/**
+ * Whether a business existed on a date (Patrick 2026-12-12): it exists from its
+ * formation date on, and one with no formation date doesn't exist yet. Expenses
+ * may only be assigned to businesses that existed on the expense date. The
+ * database enforces the same rule.
+ */
+export const existedOn = (e: Pick<LegalEntity, 'formation_date'>, date: string) =>
+  !!e.formation_date && !!date && e.formation_date <= date
+
+/** Why a business can't take an expense on a date, or null if it can. */
+export function notYetFormed(e: Pick<LegalEntity, 'formation_date'>, date: string): string | null {
+  if (existedOn(e, date)) return null
+  if (!e.formation_date) return 'Not formed yet'
+  const [y, m, d] = e.formation_date.split('-').map(Number)
+  return `Formed ${new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+}

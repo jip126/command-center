@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { allocate, formatMoney, parseMoney, sum, toDecimal } from '../../lib/money'
+import { useEffect, useState, type FormEvent } from 'react'
+import { parseMoney } from '../../lib/money'
 import { db, unwrap } from '../../lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 import { today } from '../../lib/dates'
@@ -7,6 +7,9 @@ import { Button, Dialog, DialogFooter, ErrorNote, Field, Input, Select } from '.
 import { useEntities } from '../entities/api'
 import { markSharedExpense, isAutoPersonal, isPersonalChoice, personalChoices, resolvePayFrom, useFinancialAccounts, useLedgerAccounts, useManualExpense } from './api'
 import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
+import { BusinessPicker } from './BusinessPicker'
+import { carryCategory, emptyPick, entityValue, pickProblem, pickShares, type BusinessPick } from './businessPick'
+import { notYetFormed } from '../entities/types'
 import { MAX_BYTES, saveReceipt } from '../documents/api'
 import { ReceiptPicker } from './ReceiptPicker'
 import { MileageForm, TripBuilder } from './Trips'
@@ -22,7 +25,8 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   const save = useManualExpense()
   const last = JSON.parse(localStorage.getItem(LAST) ?? '{}') as { account?: string; entity?: string }
   const [f, setF] = useState({ date: today(), amount: '', description: '', account: last.account ?? '' })
-  const [v, setV] = useState<ExpenseFieldValues>({ entity: defaultEntity ?? last.entity ?? '', expenseAccount: '', product: '', vendor: '', ownerTreatment: '' })
+  const startWith = defaultEntity ?? last.entity ?? ''
+  const [v, setV] = useState<ExpenseFieldValues>({ entity: startWith === SHARED ? '' : startWith, expenseAccount: '', product: '', vendor: '', ownerTreatment: '' })
   const [mode, setMode] = useState<QuickMode>(initialMode)
   const [amountError, setAmountError] = useState('')
   const [receipt, setReceipt] = useState<File | null>(null)
@@ -31,27 +35,31 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   const qc = useQueryClient()
   const [sharedSaving, setSharedSaving] = useState(false)
   const [sharedError, setSharedError] = useState<unknown>(null)
-  // Shared expense: which businesses share it, and (optionally) custom amounts.
-  // Businesses with no expense categories of their own (none expected, but a holding
-  // company could be set up that way) can't take a share.
+  // Whose cost: one business, several or all, with checkboxes. Only businesses formed
+  // by the expense date can take it (Patrick 2026-12-12). Businesses with no expense
+  // categories of their own can't take a share.
   const hasChart = (id: string) => !ledger.data || ledger.data.some((a) => a.entity_id === id && a.account_type === 'expense')
-  const sharers = (entities.data ?? []).filter((e) => e.stage !== 'closed' && e.stage !== 'closing' && hasChart(e.id))
-  const [left, setLeft] = useState<Set<string>>(new Set())
-  const [custom, setCustom] = useState<Record<string, string> | null>(null)
-  const [picking, setPicking] = useState(false)
-  const shared = v.entity === SHARED
-  const included = sharers.filter((e) => !left.has(e.id))
-  const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
-  const equal = total ? allocate(total, included.map(() => 1n)) : included.map(() => 0n)
-  const shareOf = (id: string, i: number) => {
-    if (!custom) return equal[i] ?? 0n
-    try { return parseMoney(custom[id] ?? '0') } catch { return -1n }
+  const [pick, setPickState] = useState<BusinessPick>(startWith && startWith !== SHARED ? { ids: [startWith], custom: null } : emptyPick)
+  const [touched, setTouched] = useState(false)
+  const choices = (entities.data ?? []).filter((e) => (e.stage !== 'closed' && e.stage !== 'closing' && hasChart(e.id)) || pick.ids.includes(e.id))
+  // Last time it was shared: start with every business formed by the date.
+  useEffect(() => {
+    if (startWith === SHARED && !touched && entities.data && pick.ids.length === 0) {
+      const p = { ids: choices.filter((e) => !notYetFormed(e, f.date)).map((e) => e.id), custom: null }
+      setPickState(p)
+      setV((x) => ({ ...x, entity: entityValue(p) }))
+    }
+  }, [entities.data, ledger.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const setPick = (p: BusinessPick) => {
+    setTouched(true)
+    const next = entityValue(p)
+    setV({ ...v, entity: next, product: '', expenseAccount: carryCategory(v.entity, next, v.expenseAccount, ledger.data ?? []) })
+    setPickState(p)
   }
-  const shares = included.map((e, i) => shareOf(e.id, i))
-  const shareTotal = sum(shares.filter((x) => x >= 0n))
-  const shareProblem = !shared ? '' : included.length === 0 ? 'Pick at least one business to share it.'
-    : shares.some((x) => x < 0n) ? 'Check the amounts.'
-    : total && shareTotal !== total ? `The shares add up to ${formatMoney(shareTotal)}, not ${formatMoney(total)}.` : ''
+  const shared = v.entity === SHARED
+  const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
+  const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date) : null }
+  const shareProblem = entities.data ? pickProblem(pick, total, reason, (id) => name(id)) : ''
   const payer = isPersonalChoice(f.account)
     ? { ownership: 'personal' as const, entity_id: null }
     : accounts.data?.find((a) => a.id === f.account)
@@ -68,6 +76,7 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
     }
     let account: string
     try { account = await resolvePayFrom(f.account, accounts.data ?? []) } catch (err) { return setSharedError(err) }
+    if (shareProblem) return
     if (shared) return submitShared(cents, account)
     const detailId = await save.mutateAsync({
       account, date: f.date, amountMinor: cents, description: f.description.trim() || v.vendor.trim(),
@@ -90,11 +99,10 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
     if (shareProblem) return
     setSharedSaving(true); setSharedError(null)
     try {
-      const amounts = included.map((e, i) => (custom ? shareOf(e.id, i) : allocate(cents, included.map(() => 1n))[i]))
-      const lines = included.map((e, i) => {
-        const acct = ledger.data?.find((a) => a.entity_id === e.id && a.code === v.expenseAccount)
-        if (!acct) throw new Error(`${e.legal_name} has no category with code ${v.expenseAccount}.`)
-        return { entity: e.id, expense_account: acct.id, amount_minor: amounts[i].toString() }
+      const lines = pickShares(pick, cents).map((s) => {
+        const acct = ledger.data?.find((a) => a.entity_id === s.id && a.code === v.expenseAccount)
+        if (!acct) throw new Error(`${name(s.id)} has no category with code ${v.expenseAccount}.`)
+        return { entity: s.id, expense_account: acct.id, amount_minor: s.cents.toString() }
       }).filter((l) => l.amount_minor !== '0')
       const description = f.description.trim() || v.vendor.trim() || 'Shared expense'
       const owner = payer?.ownership === 'personal' ? (v.ownerTreatment || null) : null
@@ -145,43 +153,14 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
           </Field>
         </div>
         {amountError && <p className="text-sm text-problem">{amountError}</p>}
-        <ExpenseFields v={v} set={(p) => { if (p.entity === SHARED && v.entity !== SHARED) { setLeft(new Set()); setPicking(true) } setV({ ...v, ...p }) }} payerIsPersonal={payer?.ownership === 'personal'} allowShared={sharers.length > 1} />
+        <BusinessPicker date={f.date} total={total} value={pick} onChange={setPick} choices={choices} problem={pick.ids.length || touched ? shareProblem : ''} />
         {shared && (
-          <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">
-            Shared by {included.length === sharers.length ? 'all businesses' : included.map((e) => e.legal_name).join(', ') || 'no one yet'}.{' '}
-            <button type="button" className="underline" onClick={() => setPicking(true)}>Change</button>
-            <span className="mt-1 block text-xs text-muted">A monthly bill like electricity, internet, phone or rent? Log it under <a className="underline" href="/codb">CODB</a> instead, so missing months get flagged.</span>
-            {shareProblem && <span className="block text-problem">{shareProblem}</span>}
+          <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent">
+            A monthly bill like electricity, internet, phone or rent? Log it under <a className="underline" href="/codb">CODB</a> instead, so missing months get flagged.
+            {payer?.entity_id && <span className="mt-1 block">{name(payer.entity_id)} pays; the other businesses' shares are recorded as owed to it.</span>}
           </p>
         )}
-        <Dialog open={picking} title="Who does this expense apply to?" onClose={() => setPicking(false)}>
-          <div>
-            <div className="mb-2 flex items-center justify-between text-sm">
-              <span className="text-muted">All businesses are selected to start. Untick any it doesn't apply to.</span>
-              <button type="button" className="text-accent" onClick={() => setCustom(custom ? null
-                : Object.fromEntries(included.map((e, i) => [e.id, toDecimal(equal[i] ?? 0n)])))}>{custom ? 'Split equally' : 'Custom amounts'}</button>
-            </div>
-            <ul className="space-y-1.5 text-sm">
-              {sharers.map((e) => {
-                const i = included.findIndex((x) => x.id === e.id)
-                return (
-                  <li key={e.id} className="flex items-center gap-3">
-                    <input type="checkbox" checked={i >= 0} onChange={() => {
-                      const n = new Set(left); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); setLeft(n)
-                    }} />
-                    <span className="flex-1">{e.legal_name}</span>
-                    {i >= 0 && (custom
-                      ? <Input className="w-28 text-right" inputMode="decimal" value={custom[e.id] ?? ''} onChange={(ev) => setCustom({ ...custom, [e.id]: ev.target.value })} />
-                      : <span className="tabular w-28 text-right text-muted">{formatMoney(equal[i] ?? 0n)}</span>)}
-                  </li>
-                )
-              })}
-            </ul>
-            {shareProblem && <p className="mt-2 text-sm text-problem">{shareProblem}</p>}
-            {payer?.entity_id && <p className="mt-2 text-xs text-muted">{name(payer.entity_id)} pays; the other businesses' shares are recorded as owed to it.</p>}
-          </div>
-          <div className="mt-4 flex justify-end"><Button type="button" onClick={() => setPicking(false)} disabled={included.length === 0}>Done</Button></div>
-        </Dialog>
+        <ExpenseFields hideEntity v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={payer?.ownership === 'personal'} />
         <Field label="Description (optional)"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         {payer && payer.entity_id && v.entity && !shared && payer.entity_id !== v.entity && (
           <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent">

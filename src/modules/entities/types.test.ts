@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byBusinessName, nameSortKey, stageLabel } from './types'
+import { byBusinessName, existedOn, nameSortKey, notYetFormed, stageLabel } from './types'
 
 describe('business names', () => {
   it('sorts alphabetically ignoring a leading article', () => {
@@ -11,5 +11,16 @@ describe('business names', () => {
   it('labels the stages', () => {
     expect(stageLabel('pre_launch')).toBe('Pre-launch')
     expect(stageLabel('revenue_generating')).toBe('Revenue generating')
+  })
+})
+
+describe('formation dates', () => {
+  it('a business exists from its formation date on', () => {
+    expect(existedOn({ formation_date: '2026-08-01' }, '2026-07-31')).toBe(false)
+    expect(existedOn({ formation_date: '2026-08-01' }, '2026-08-01')).toBe(true)
+    expect(existedOn({ formation_date: null }, '2026-08-01')).toBe(false)
+    expect(notYetFormed({ formation_date: '2026-08-01' }, '2026-07-01')).toBe('Formed Aug 1, 2026')
+    expect(notYetFormed({ formation_date: null }, '2026-07-01')).toBe('Not formed yet')
+    expect(notYetFormed({ formation_date: '2026-08-01' }, '2026-09-01')).toBeNull()
   })
 })

@@ -424,10 +424,31 @@ export function useAddCardPurchase() {
   })
 }
 
-export const routeCardPurchase = (v: { transaction: string; target: string; code: string; vendor?: string | null }) =>
+/** Routes a card purchase: target 'shared' (with `entities`, only those businesses) or one business id. */
+export const routeCardPurchase = (v: { transaction: string; target: string; code: string; vendor?: string | null; entities?: string[] | null }) =>
   unwrap<string[]>(db().rpc('route_card_purchase', {
-    p_transaction: v.transaction, p_target: v.target, p_code: v.code, p_vendor: v.vendor ?? null,
+    p_transaction: v.transaction, p_target: v.target, p_code: v.code, p_vendor: v.vendor ?? null, p_entities: v.entities ?? null,
   }))
+
+/** Expenses credited to a business before it was formed (Patrick 2026-12-12). */
+export type EarlyExpense = {
+  expense_detail_id: string; source_transaction_id: string; entity_id: string; legal_name: string; formation_date: string | null
+  transaction_date: string; amount_minor: number; label: string; on_trip: boolean
+}
+export const useEarlyExpenses = () =>
+  useQuery({
+    queryKey: ['expenses', 'before_formation'],
+    queryFn: () => unwrap<EarlyExpense[]>(db().from('expenses_before_formation').select('*').order('transaction_date')),
+  })
+
+/** Moves shared costs off businesses that didn't exist yet; returns what was fixed and what still needs a person. */
+export function useRealignExpenses() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap<{ fixed: number; needs_review: number }>(db().rpc('realign_expenses')),
+    onSuccess: () => { for (const k of ['expenses', 'transactions', 'financial_accounts', 'shared_expenses']) void qc.invalidateQueries({ queryKey: [k] }) },
+  })
+}
 
 export const markSharedExpense = (details: string[]) => unwrap(db().rpc('mark_shared_expense', { p_details: details }))
 

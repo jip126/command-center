@@ -4,7 +4,7 @@ import { formatDate, today } from '../../lib/dates'
 import { formatMoney, parseMoney, sum, toDecimal, type Cents } from '../../lib/money'
 import { Badge, Button, Card, Dialog, DialogFooter, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { byBusinessName } from '../entities/types'
+import { byBusinessName, existedOn } from '../entities/types'
 import { openDocument, saveReceipt, MAX_BYTES } from '../documents/api'
 import { isAutoPersonal, isPersonalChoice, payFromValue, personalChoices, resolvePayFrom, useFinancialAccounts } from './api'
 import { ReceiptPicker } from './ReceiptPicker'
@@ -419,7 +419,16 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   const cents = tryCents(f.amount)
   const payer = isPersonalChoice(f.account) ? { ownership: 'personal' } : accounts.data?.find((a) => a.id === f.account)
   const personal = payer?.ownership === 'personal'
-  const shares = cents ? sharesOf(cents, bill.shared_bill_members.map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))) : new Map<string, Cents>()
+  // Only the bill's businesses formed by the date paid share it; if none were, every
+  // business formed by then does (the database applies the same rule).
+  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, f.date) }
+  const sharing = (() => {
+    const own = bill.shared_bill_members.filter((m) => formed(m.entity_id)).map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
+    if (own.length || !entities.data) return own
+    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, f.date)).map((e) => ({ entity_id: e.id, weight: 1 }))
+  })()
+  const skipped = entities.data ? bill.shared_bill_members.filter((m) => !formed(m.entity_id)) : []
+  const shares = cents ? sharesOf(cents, sharing) : new Map<string, Cents>()
   const ename = (id: string) => entities.data?.find((e) => e.id === id)?.legal_name ?? ''
 
   async function submit(e: FormEvent) {
@@ -478,11 +487,18 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
         <div className="rounded-lg bg-accent-soft px-3 py-2 text-sm">
           <p className="mb-1 text-accent">Each business's share</p>
           <ul className="space-y-0.5">
-            {[...bill.shared_bill_members].sort((a, b) => byBusinessName({ legal_name: ename(a.entity_id) }, { legal_name: ename(b.entity_id) })).map((m) => (
+            {[...sharing].sort((a, b) => byBusinessName({ legal_name: ename(a.entity_id) }, { legal_name: ename(b.entity_id) })).map((m) => (
               <li key={m.entity_id} className="flex justify-between"><span>{ename(m.entity_id)}</span>
                 <span className="tabular">{shares.has(m.entity_id) ? formatMoney(shares.get(m.entity_id)!) : '—'}</span></li>
             ))}
+            {sharing.length === 0 && <li className="text-problem">No business had been formed yet on this date.</li>}
           </ul>
+          {skipped.length > 0 && (
+            <p className="mt-1 text-xs text-muted">
+              Not included: {skipped.map((m) => ename(m.entity_id)).join(', ')} (not formed yet on this date).
+              {!bill.shared_bill_members.some((m) => formed(m.entity_id)) && sharing.length > 0 && ' None of this bill\'s businesses had been formed, so the businesses that had share it.'}
+            </p>
+          )}
           <p className="mt-1 text-xs text-muted">To change who shares it, edit the bill first.</p>
         </div>
         <ErrorNote error={problem} />

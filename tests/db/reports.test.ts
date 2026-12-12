@@ -11,7 +11,7 @@ beforeAll(async () => {
   db = await createTestDb()
   owner = await createUser(db, { portfolioOwner: true })
   viewer = await createUser(db)
-  alpha = await createEntity(db, owner, 'Alpha Games LLC')
+  alpha = await createEntity(db, owner, 'Alpha Games LLC', { formation_date: '2025-01-15' })
   await db.admin.query(`insert into entity_memberships (user_id, entity_id, role) values ($1, $2, 'viewer')`, [viewer, alpha])
   await asCommit(db, owner, async (q) => {
     const fa = (await q(`insert into financial_accounts (entity_id, ownership, nickname, account_type) values ($1, 'business', 'Checking', 'checking') returning id`, [alpha])).rows[0].id

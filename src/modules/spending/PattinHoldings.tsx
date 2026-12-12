@@ -6,7 +6,8 @@ import { formatMoney, parseMoney, sum } from '../../lib/money'
 import { db } from '../../lib/supabase'
 import { Badge, Button, Card, Dialog, DialogFooter, ErrorNote, Field, Input, PageHeader, Select, Table, Td } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { byBusinessName } from '../entities/types'
+import { byBusinessName, notYetFormed } from '../entities/types'
+import { BusinessPicker } from './BusinessPicker'
 import {
   routeCardPurchase, useAddCardPurchase, useCardPurchases, useExpenses, useFinancialAccounts, useLedgerAccounts,
   useMarkTransaction, useVoidExpense, type CardPurchase, type FinancialAccount, type Txn,
@@ -39,7 +40,9 @@ export function PattinHoldings() {
   )
 }
 
-type Choice = { target: string; code: string; keep?: boolean }
+// target: SHARED (every business formed by the purchase date), SEVERAL (the ids picked) or one business id.
+type Choice = { target: string; code: string; keep?: boolean; ids?: string[] }
+const SEVERAL = 'several'
 
 function CardInbox({ onDone }: { onDone: () => void }) {
   const purchases = useCardPurchases()
@@ -54,6 +57,8 @@ function CardInbox({ onDone }: { onDone: () => void }) {
   const [pickCard, setPickCard] = useState(false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ shared: number; business: number; failed: { label: string; message: string }[] } | null>(null)
+  const [choosing, setChoosing] = useState<CardPurchase | null>(null)
+  const [several, setSeveral] = useState<string[]>([])
 
   const cards = (accounts.data ?? []).filter((a) => a.is_active && a.ownership === 'business' && a.account_type === 'credit_card')
   const rows = (purchases.data ?? []).filter((p) => p.review_status === 'unreviewed')
@@ -72,7 +77,10 @@ function CardInbox({ onDone }: { onDone: () => void }) {
   const ready = rows.filter((p) => choiceOf(p).code && !held(p))
   const missing = rows.filter((p) => !choiceOf(p).code && !held(p)).length
   const dupes = rows.filter(held).length
-  const sharedCount = ready.filter((p) => choiceOf(p).target === SHARED).length
+  const isShared = (c: Choice) => c.target === SHARED || (c.target === SEVERAL && (c.ids?.length ?? 0) > 1)
+  const sharedCount = ready.filter((p) => isShared(choiceOf(p))).length
+  // Businesses that existed on the purchase date (Patrick 2026-12-12).
+  const formedOn = (date: string) => active.filter((e) => !notYetFormed(e, date))
   const label = (p: CardPurchase) => `${p.payee ?? p.description} (${formatMoney(BigInt(-p.amount_minor))}, ${formatDate(p.transaction_date)})`
 
   async function submit() {
@@ -82,8 +90,10 @@ function CardInbox({ onDone }: { onDone: () => void }) {
     for (const p of ready) {
       const c = choiceOf(p)
       try {
-        await routeCardPurchase({ transaction: p.id, target: c.target, code: c.code, vendor: p.payee ?? null })
-        if (c.target === SHARED) shared++; else business++
+        const ids = c.target === SEVERAL ? c.ids ?? [] : null
+        if (ids && ids.length === 1) await routeCardPurchase({ transaction: p.id, target: ids[0], code: c.code, vendor: p.payee ?? null })
+        else await routeCardPurchase({ transaction: p.id, target: ids ? SHARED : c.target, code: c.code, vendor: p.payee ?? null, entities: ids })
+        if (c.target === SHARED || (ids && ids.length > 1)) shared++; else business++
       } catch (e) {
         failed.push({ label: label(p), message: e instanceof Error ? e.message : String(e) })
       }
@@ -119,7 +129,7 @@ function CardInbox({ onDone }: { onDone: () => void }) {
           <Button variant="secondary" onClick={() => setAdding(true)}>Add purchase</Button>
         </div>}>
         <p className="-mt-1 mb-4 text-sm text-muted">
-          Each purchase is shared across all {active.length} active businesses unless you pick one business.
+          Each purchase is shared across the businesses that were formed by its date, unless you pick one or several.
           {cards.length === 1 && <> Card: {cards[0].nickname}{cards[0].mask && ` ··${cards[0].mask}`} ({name(cards[0].entity_id)}).</>}
           {' '}Once the bank feed is connected, purchases will arrive here on their own.
         </p>
@@ -144,9 +154,16 @@ function CardInbox({ onDone }: { onDone: () => void }) {
                 </Td>
                 <Td className="tabular whitespace-nowrap text-right">{formatMoney(BigInt(-p.amount_minor))}</Td>
                 <Td>
-                  <Select aria-label="Goes to" className={`w-60 ${c.target === SHARED ? 'text-accent' : ''}`} value={c.target}
-                    onChange={(e) => set(p, { target: e.target.value })}
-                    options={[[SHARED, "Shared (all)"], ...active.map((e) => [e.id, e.legal_name] as const)]} />
+                  <Select aria-label="Goes to" className={`w-60 ${isShared(c) ? 'text-accent' : ''}`} value={c.target}
+                    onChange={(e) => {
+                      if (e.target.value === SEVERAL) { setSeveral(c.ids ?? formedOn(p.transaction_date).map((x) => x.id)); setChoosing(p) }
+                      else set(p, { target: e.target.value, ids: undefined })
+                    }}
+                    options={[[SHARED, `Shared (${formedOn(p.transaction_date).length} formed by then)`],
+                              ...formedOn(p.transaction_date).map((e) => [e.id, e.legal_name] as const),
+                              [SEVERAL, c.target === SEVERAL ? (c.ids ?? []).map(name).join(' + ') : 'Pick several…']]} />
+                  {c.target === SEVERAL && <button type="button" className="mt-1 block text-xs text-accent"
+                    onClick={() => { setSeveral(c.ids ?? []); setChoosing(p) }}>Change</button>}
                 </Td>
                 <Td>
                   <Select aria-label="Category" className={`w-64 ${c.code ? '' : 'border-attention/50'}`} value={c.code}
@@ -186,6 +203,19 @@ function CardInbox({ onDone }: { onDone: () => void }) {
           </div>
         )}
       </Card>
+      <Dialog open={!!choosing} title="Which businesses share this purchase?" onClose={() => setChoosing(null)}>
+        {choosing && <>
+          <BusinessPicker date={choosing.transaction_date} total={BigInt(-choosing.amount_minor)} value={{ ids: several, custom: null }}
+            onChange={(v) => setSeveral(v.ids)} choices={active} allowCustom={false} />
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setChoosing(null)}>Cancel</Button>
+            <Button disabled={several.length === 0} onClick={() => {
+              set(choosing, several.length === 1 ? { target: several[0], ids: undefined } : { target: SEVERAL, ids: several })
+              setChoosing(null)
+            }}>Done</Button>
+          </div>
+        </>}
+      </Dialog>
       {adding && <AddPurchase cards={cards} name={name} onClose={() => setAdding(false)} />}
       <Dialog open={pickCard} title="Which card is this statement for?" onClose={() => setPickCard(false)}>
         <ul className="space-y-2">
