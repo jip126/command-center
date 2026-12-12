@@ -7,6 +7,7 @@ import { latestPath, openFile } from '../documents/api'
 import { useEntities } from '../entities/api'
 import { useExpenses } from './api'
 import { EditExpense } from './EditExpense'
+import { EarlyExpenses } from './EarlyExpenses'
 import {
   dateBounds, defaultView, filterExpenses, groupExpenses, parseView, shareOf,
   type ExpenseViewSettings, type LoggedExpense,
@@ -72,6 +73,7 @@ export function AllExpenses() {
       <div className="pr-20"><PageHeader title="Expenses"
         subtitle="Everything logged, by business, plus the costs shared across businesses. Choose what shows below; your choices are remembered."
         actions={<Button onClick={() => setAdding(true)}>Add expense</Button>} /></div>
+      <EarlyExpenses onEdit={setEditing} />
 
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <Stat label={`Total, ${period}`} value={formatMoney(total(shown))}

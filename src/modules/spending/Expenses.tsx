@@ -10,6 +10,7 @@ import {
 } from './api'
 import { AllocationDialog } from './AllocationDialog'
 import { EditExpense } from './EditExpense'
+import { EarlyExpenses } from './EarlyExpenses'
 import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
 import { QuickExpense } from './QuickExpense'
 import { ReceiptBatch } from './ReceiptBatch'
@@ -112,6 +113,7 @@ function Register({ entityId }: { entityId?: string }) {
       <Select className="w-44" value={month} onChange={(e) => setMonth(e.target.value)}
         options={[['', 'All dates'], ...months.map((m) => [m, m] as const)]} /></div>}
       title={`Total ${formatMoney(total)}`}>
+      {entityId && <EarlyExpenses entityId={entityId} onEdit={setEditing} />}
       <Table head={['Date', 'Vendor', ...(entityId ? [] : ['Business']), 'Category', 'Paid by', 'Amount', '']}
         empty={expenses.isLoading ? 'Loading…' : rows.length === 0 ? 'No expenses recorded yet. Zero revenue and low spending are normal at this stage.' : undefined}>
         {rows.map((e) => (
@@ -279,7 +281,7 @@ function Categorize({ txn, personal, defaultEntity, onClose }: { txn: Txn; perso
   return (
     <Dialog open title={`${txn.description} · ${formatMoney(BigInt(txn.amount_minor))}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={personal} />
+        <ExpenseFields v={v} set={(p) => setV({ ...v, ...p })} payerIsPersonal={personal} date={txn.transaction_date} />
         <ErrorNote error={post.error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
