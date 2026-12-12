@@ -12,7 +12,7 @@ import { parseBill } from './bill'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, sharesOf, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
-  billBelongsElsewhere, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
+  billBelongsElsewhere, billExpectedIn, billingSections, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
 const statusLabel = { active: 'Active', paused: 'Paused', ended: 'Ended' } as const
@@ -43,13 +43,21 @@ type Need = { bill: SharedBill; month: string; kind: 'missing' | 'attach'; payme
 
 const startMonth = (b: SharedBill) => b.tracked_since
 
-/** Months that need attention once they are over: no bill logged (monthly items), or logged without the bill attached. */
+/** The latest month a bill was logged for, to keep a quarterly bill in step when it has no due date. */
+const latestPeriod = (b: SharedBill, payments: SharedBillPayment[]) =>
+  payments.filter((p) => p.bill_id === b.id).map((p) => p.period_month).sort().pop() ?? null
+
+/** Whether a month with no bill logged is flagged Missing: once it's over, for a month a bill is expected in. */
+const isMissing = (b: SharedBill, m: string, thisMonth: string, payments: SharedBillPayment[]) =>
+  b.status === 'active' && m < thisMonth && m >= startMonth(b) && billExpectedIn(b, m, latestPeriod(b, payments))
+
+/** Months that need attention once they are over: no bill logged when one is expected, or logged without the bill attached. */
 function codbNeeds(active: SharedBill[], payments: SharedBillPayment[], months: string[]): Need[] {
   const thisMonth = months[months.length - 1]
   return active.flatMap((b) => months.filter((m) => m < thisMonth).flatMap((m): Need[] => {
     const ps = payments.filter((p) => p.bill_id === b.id && p.period_month === m)
     if (ps.length) return !b.needs_bill || ps.every((p) => p.has_bill) ? [] : [{ bill: b, month: m, kind: 'attach', payments: ps }]
-    return b.billing_frequency === 'monthly' && m >= startMonth(b) ? [{ bill: b, month: m, kind: 'missing', payments: [] }] : []
+    return isMissing(b, m, thisMonth, payments) ? [{ bill: b, month: m, kind: 'missing', payments: [] }] : []
   }))
 }
 
@@ -85,7 +93,7 @@ export function Codb() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="CODB"
-        subtitle="Cost of doing business: electricity, internet, phone, AI tools, trash, rent and the like, shared by your businesses. Log each month's bill and attach it; anything missing is flagged." />
+        subtitle="Cost of doing business: electricity, internet, phone, AI tools, trash, rent and the like, shared by your businesses. Log each bill and attach it; anything missing is flagged. Quarterly bills are expected every third month." />
       <div className="mb-4 flex items-center justify-between">
         <p className="text-sm text-muted">
           {active.length} tracked{monthly > 0n ? `, usually about ${formatMoney(monthly)} a month` : ''}. Each payment is split into every business's books.
@@ -117,7 +125,13 @@ export function Codb() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.map((b) => (
+              {billingSections.map((sec) => {
+                const rows = list.filter((b) => sec.has(b.billing_frequency))
+                if (rows.length === 0 && (sec.key !== 'monthly' || untracked.length === 0)) return null
+                return (
+                <Fragment key={sec.key}>
+                <tr><td colSpan={months.length + 1} className="pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-muted">{sec.title}</td></tr>
+              {rows.map((b) => (
                 <Fragment key={b.id}>
                   <tr className={b.status !== 'active' ? 'opacity-60' : ''}>
                     <td className="min-w-56 py-2.5 pr-3 align-top">
@@ -137,7 +151,8 @@ export function Codb() {
                     </td>
                     {months.map((m) => {
                       const ps = paid(b, m)
-                      const missing = b.status === 'active' && b.billing_frequency === 'monthly' && m < thisMonth && m >= startMonth(b)
+                      const missing = isMissing(b, m, thisMonth, payments.data ?? [])
+                      const offMonth = b.billing_frequency === 'quarterly' && !billExpectedIn(b, m, latestPeriod(b, payments.data ?? []))
                       return (
                         <td key={m} className="whitespace-nowrap px-1.5 py-2.5 text-right align-top">
                           {ps.length ? (
@@ -152,6 +167,8 @@ export function Codb() {
                           ) : b.status === 'ended' ? <span className="text-muted">—</span> : missing ? (
                             <button type="button" onClick={() => setPaying({ bill: b, period: m })}
                               className="rounded-md bg-problem-soft px-2 py-0.5 text-xs font-medium text-problem">Missing</button>
+                          ) : offMonth ? (
+                            <span className="text-xs text-line" title="No bill this month (billed every 3 months)">·</span>
                           ) : (
                             <button type="button" onClick={() => setPaying({ bill: b, period: m })} className="text-xs text-muted hover:text-accent">+ Log</button>
                           )}
@@ -162,7 +179,7 @@ export function Codb() {
                   {open === b.id && <tr><td colSpan={months.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} onEdit={(p) => setPaying({ bill: b, period: p.period_month, editing: p })} /></td></tr>}
                 </Fragment>
               ))}
-              {!bills.isLoading && untracked.map((k) => (
+              {sec.key === 'monthly' && !bills.isLoading && untracked.map((k) => (
                 <tr key={k.code} className="text-muted">
                   <td className="py-2.5 pr-3">{k.label}<div className="text-xs">Not tracked yet</div></td>
                   <td colSpan={months.length} className="py-2 text-right">
@@ -170,6 +187,9 @@ export function Codb() {
                   </td>
                 </tr>
               ))}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -425,11 +445,11 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   // formed by that month's end share it; if none were, every business formed by then
   // does (the database applies the same rule).
   const monthEnd = (() => { const [y, m] = f.month.split('-').map(Number); return y && m ? new Date(y, m, 0).toLocaleDateString('en-CA') : f.date })()
-  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, monthEnd) }
+  const formed = (id: string) => { const e = entities.data?.find((x) => x.id === id); return !!e && existedOn(e, monthEnd, entities.data) }
   const sharing = (() => {
     const own = bill.shared_bill_members.filter((m) => formed(m.entity_id)).map((m) => ({ entity_id: m.entity_id, weight: Number(m.weight) }))
     if (own.length || !entities.data) return own
-    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, monthEnd)).map((e) => ({ entity_id: e.id, weight: 1 }))
+    return entities.data.filter((e) => e.stage !== 'closing' && e.stage !== 'closed' && existedOn(e, monthEnd, entities.data)).map((e) => ({ entity_id: e.id, weight: 1 }))
   })()
   const skipped = entities.data ? bill.shared_bill_members.filter((m) => !formed(m.entity_id)) : []
   const shares = cents ? sharesOf(cents, sharing) : new Map<string, Cents>()

@@ -80,7 +80,7 @@ function CardInbox({ onDone }: { onDone: () => void }) {
   const isShared = (c: Choice) => c.target === SHARED || (c.target === SEVERAL && (c.ids?.length ?? 0) > 1)
   const sharedCount = ready.filter((p) => isShared(choiceOf(p))).length
   // Businesses that existed on the purchase date (Patrick 2026-12-12).
-  const formedOn = (date: string) => active.filter((e) => !notYetFormed(e, date))
+  const formedOn = (date: string) => active.filter((e) => !notYetFormed(e, date, entities.data))
   const label = (p: CardPurchase) => `${p.payee ?? p.description} (${formatMoney(BigInt(-p.amount_minor))}, ${formatDate(p.transaction_date)})`
 
   async function submit() {

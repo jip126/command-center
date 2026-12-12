@@ -89,12 +89,24 @@ export const isPreLaunch = (e: { stage: string }) => ['development', 'formation'
  * may only be assigned to businesses that existed on the expense date. The
  * database enforces the same rule.
  */
-export const existedOn = (e: Pick<LegalEntity, 'formation_date'>, date: string) =>
-  !!e.formation_date && !!date && e.formation_date <= date
+export function existedOn(e: Pick<LegalEntity, 'formation_date'> & { id?: string }, date: string,
+                          all?: (Pick<LegalEntity, 'formation_date'> & { id: string; legal_name: string })[]) {
+  if (!!e.formation_date && !!date && e.formation_date <= date) return true
+  // Before any business existed, the first business formed takes the cost (Patrick 2026-12-12).
+  if (!all || !date || !e.id || all.some((x) => x.formation_date && x.formation_date <= date)) return false
+  return firstFormed(all)?.id === e.id
+}
 
-/** Why a business can't take an expense on a date, or null if it can. */
-export function notYetFormed(e: Pick<LegalEntity, 'formation_date'>, date: string): string | null {
-  if (existedOn(e, date)) return null
+/** The first business formed (earliest formation date, then name). */
+export function firstFormed<T extends Pick<LegalEntity, 'formation_date'> & { id: string; legal_name: string }>(all: T[]): T | undefined {
+  return [...all].filter((x) => x.formation_date)
+    .sort((a, b) => a.formation_date!.localeCompare(b.formation_date!) || a.legal_name.localeCompare(b.legal_name) || a.id.localeCompare(b.id))[0]
+}
+
+/** Why a business can't take an expense on a date, or null if it can. Pass every business to apply the first-business rule. */
+export function notYetFormed(e: Pick<LegalEntity, 'formation_date'> & { id?: string }, date: string,
+                             all?: (Pick<LegalEntity, 'formation_date'> & { id: string; legal_name: string })[]): string | null {
+  if (existedOn(e, date, all)) return null
   if (!e.formation_date) return 'Not formed yet'
   const [y, m, d] = e.formation_date.split('-').map(Number)
   return `Formed ${new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`

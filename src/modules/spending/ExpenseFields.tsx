@@ -35,7 +35,7 @@ export function ExpenseFields({ v, set, payerIsPersonal, allowShared = false, hi
       {!hideEntity && <Field label="Whose cost is this?">
         <Select required value={v.entity} onChange={(e) => set({ entity: e.target.value, expenseAccount: '', product: '' })}
           options={[['', 'Choose a business…'], ...(allowShared ? [[SHARED, 'Shared expense (all businesses)'] as const] : []),
-                    ...(entities.data ?? []).filter((x) => !date || x.id === v.entity || !notYetFormed(x, date))
+                    ...(entities.data ?? []).filter((x) => !date || x.id === v.entity || !notYetFormed(x, date, entities.data))
                       .map((x) => [x.id, x.legal_name] as const)]} />
       </Field>}
       <div className={hideEntity ? 'col-span-2' : ''}><Field label="Category">
