@@ -13,7 +13,7 @@ import { EditExpense } from './EditExpense'
 import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
 import { QuickExpense } from './QuickExpense'
 import { ReceiptBatch } from './ReceiptBatch'
-import { latestPath, openFile, saveReceipt } from '../documents/api'
+import { latestPath, openDocument, openFile, saveReceipt, useArchiveDocument, useAttachReceipt, useUnattachedReceipts } from '../documents/api'
 import { useQueryClient } from '@tanstack/react-query'
 
 export function Expenses() {
@@ -42,7 +42,7 @@ export function Expenses() {
           </button>
         ))}
       </div>
-      {tab === 'register' ? <Register entityId={businessId} /> : <Review entityId={businessId} />}
+      {tab === 'register' ? <><UnattachedReceipts entityId={businessId} /><Register entityId={businessId} /></> : <Review entityId={businessId} />}
       {adding && <QuickExpense defaultEntity={businessId} initialMode={adding} onClose={() => setAdding(false)} />}
       {scanning && <ReceiptBatch defaultEntity={businessId} onClose={() => setScanning(false)} />}
     </div>
@@ -140,6 +140,48 @@ function Register({ entityId }: { entityId?: string }) {
       {editing && <EditExpense detailId={editing} onClose={() => setEditing(null)} />}
       {splitting && <AllocationDialog transaction={splitting.txn} total={splitting.total} onClose={() => setSplitting(null)} />}
     </Card>
+  )
+}
+
+/** Receipts stored for the business that aren't on an expense yet; each can be attached to one. */
+function UnattachedReceipts({ entityId }: { entityId?: string }) {
+  const receipts = useUnattachedReceipts(entityId)
+  const expenses = useExpenses(entityId)
+  const entities = useEntities()
+  const attach = useAttachReceipt()
+  const archive = useArchiveDocument()
+  const [pick, setPick] = useState<Record<string, string>>({})
+  const [error, setError] = useState<unknown>(null)
+  const list = receipts.data ?? []
+  if (!list.length) return null
+  const open = (e: { is_voided?: boolean | null; expense_detail_id: string | null; amount_minor: number; receipt_document_id: string | null }) =>
+    !e.is_voided && !!e.expense_detail_id && e.amount_minor > 0 && !e.receipt_document_id
+  const ename = (id: string) => entities.data?.find((x) => x.id === id)?.legal_name ?? ''
+  return (
+    <div className="mb-4"><Card title="Receipts not on an expense yet">
+      <p className="mb-3 text-sm text-muted">Receipts are kept with their expense. Pick the expense each one belongs to.</p>
+      <ul className="divide-y divide-line text-sm">
+        {list.map((r) => {
+          const choices = (expenses.data ?? []).filter((e) => open(e) && e.entity_id === r.entity_id)
+          return (
+            <li key={r.id} className="flex flex-wrap items-center gap-3 py-2">
+              <span className="min-w-48 flex-1">
+                <button type="button" className="text-left font-medium hover:text-accent" onClick={() => { setError(null); openDocument(r.id).catch(setError) }}>{r.title}</button>
+                <span className="block text-xs text-muted">{[!entityId && ename(r.entity_id), r.document_date && formatDate(r.document_date)].filter(Boolean).join(' · ')}</span>
+              </span>
+              <Select className="w-72" value={pick[r.id] ?? ''} onChange={(e) => setPick({ ...pick, [r.id]: e.target.value })}
+                options={[['', choices.length ? 'Choose the expense…' : 'No expenses without a receipt'],
+                  ...choices.map((e) => [e.expense_detail_id!, `${formatDate(e.entry_date)} · ${e.vendor ?? e.memo ?? e.account_name} · ${formatMoney(BigInt(e.amount_minor))}`] as const)]} />
+              <Button variant="secondary" disabled={!pick[r.id] || attach.isPending}
+                onClick={() => attach.mutate({ detailId: pick[r.id], documentId: r.id })}>Attach</Button>
+              <Button variant="quiet" disabled={archive.isPending}
+                onClick={() => { if (confirm('Remove this receipt? It is hidden, and the file is kept.')) archive.mutate(r.id) }}>Remove</Button>
+            </li>
+          )
+        })}
+      </ul>
+      <ErrorNote error={attach.error ?? archive.error ?? error} />
+    </Card></div>
   )
 }
 
