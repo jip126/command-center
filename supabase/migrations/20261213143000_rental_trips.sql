@@ -2,7 +2,8 @@
 -- (name, dates, places, purpose, drive days with legs at the IRS mileage rate,
 -- flights, lodging, meals, getting around, other), but every cost is a rental
 -- entry in category 'travel' (Schedule E line 6), not a business expense.
--- Also logs lawn care ($50) and cleaning ($161) for May-Nov 2026, per Patrick.
+-- Also logs lawn care ($50) and cleaning ($161) for Jan-Nov 2026 and rent for Jan-Apr 2026:
+-- the tenants were there before the current lease (Patrick 2026-12-13).
 
 create table public.rental_trips (
   id uuid primary key default gen_random_uuid(),
@@ -137,7 +138,7 @@ end $$;
 revoke all on function public.save_rental_trip(uuid, uuid, jsonb, jsonb, jsonb) from public, anon;
 grant execute on function public.save_rental_trip(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
 
--- Lawn care and cleaning, May-Nov 2026, dated the last day of each month (Patrick 2026-12-13).
+-- Lawn care and cleaning, Jan-Nov 2026, dated the last day of each month (Patrick 2026-12-13).
 do $$
 declare
   p uuid; b record; m date;
@@ -147,9 +148,16 @@ begin
   for b in select id, name, category, usual_amount_minor from public.rental_bills
             where property_id = p and name in ('Lawn care', 'Cleaning') and usual_amount_minor is not null loop
     if exists (select 1 from public.rental_entries where bill_id = b.id) then continue; end if;
-    for m in select generate_series(date '2026-05-01', date '2026-11-01', interval '1 month')::date loop
+    for m in select generate_series(date '2026-01-01', date '2026-11-01', interval '1 month')::date loop
       insert into public.rental_entries (property_id, entry_date, category, amount_minor, memo, bill_id, period_month)
       values (p, (m + interval '1 month' - interval '1 day')::date, b.category, b.usual_amount_minor, b.name, b.id, m);
     end loop;
   end loop;
+  -- Rent $2,000 on the 1st, Jan-Apr 2026 (May-Dec was logged earlier).
+  if not exists (select 1 from public.rental_entries where property_id = p and category = 'rent' and period_month = date '2026-01-01') then
+    for m in select generate_series(date '2026-01-01', date '2026-04-01', interval '1 month')::date loop
+      insert into public.rental_entries (property_id, entry_date, category, amount_minor, payee, memo, period_month)
+      values (p, m, 'rent', 200000, 'Tenant', 'Rent', m);
+    end loop;
+  end if;
 end $$;

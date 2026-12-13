@@ -74,7 +74,7 @@ test('the history Patrick gave is loaded once, with the catch-up water payment s
   await as(db, owner, async (q) => {
     const sums = (await q(`select category, count(*)::int as n, sum(amount_minor)::bigint as total from rental_entries
                             where property_id = $1 and created_by is null group by category order by category`, [house])).rows
-    expect(sums.find((r) => r.category === 'rent')).toEqual({ category: 'rent', n: 8, total: '1600000' })
+    expect(sums.find((r) => r.category === 'rent')).toEqual({ category: 'rent', n: 12, total: '2400000' })
     const water = (await q(`select to_char(period_month, 'YYYY-MM') as m, amount_minor::int as a from rental_entries e
                             join rental_bills b on b.id = e.bill_id where b.name = 'Water and sewer' order by period_month`)).rows
     expect(water.map((w) => w.m)).toEqual(['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
@@ -88,11 +88,12 @@ test('the history Patrick gave is loaded once, with the catch-up water payment s
   })
 })
 
-test('lawn care and cleaning are logged for May-Nov', async () => {
+test('lawn care and cleaning are logged for Jan-Nov, and rent for all of 2026', async () => {
   await as(db, owner, async (q) => {
     const r = (await q(`select b.name, count(*)::int as n, sum(e.amount_minor)::int as t from rental_entries e join rental_bills b on b.id = e.bill_id
                          where b.name in ('Lawn care', 'Cleaning') group by b.name order by b.name`)).rows
-    expect(r).toEqual([{ name: 'Cleaning', n: 7, t: 7 * 16100 }, { name: 'Lawn care', n: 7, t: 7 * 5000 }])
+    expect(r).toEqual([{ name: 'Cleaning', n: 11, t: 11 * 16100 }, { name: 'Lawn care', n: 11, t: 11 * 5000 }])
+    expect((await q(`select count(*)::int as n, sum(amount_minor)::int as t from rental_entries where category = 'rent' and created_by is null`)).rows[0]).toEqual({ n: 12, t: 2400000 })
   })
 })
 
