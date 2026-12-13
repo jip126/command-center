@@ -9,7 +9,7 @@ import {
   useFinancialAccounts, useMileageRates, useRemoveTripCost, useSaveTrip, useTrips, useVoidTrip,
   type TravelMode, type Trip, type TripCost, type TripCostInput, type TripCostKind, type TripInfo, type TripLeg, type TripPlace,
 } from './api'
-import { parseReceipt } from './receipt'
+import { readTripReceipt, type TripReceiptRead } from './tripReceipt'
 
 // ---------------------------------------------------------------------------
 // Drafts and helpers
@@ -92,6 +92,23 @@ function describe(c: CostDraft): string {
     default: return c.description.trim() || 'Other trip cost'
   }
 }
+/** Fills a cost's blank fields from what its receipt says (Patrick 2026-12-13). */
+function applyRead(c: CostDraft, r: TripReceiptRead): CostDraft {
+  const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim())
+  const details = { ...c.details }
+  for (const [k, v] of Object.entries(r.details)) {
+    // A receipt's own dates win over dates the form prefilled from the trip.
+    if (v && (blank(details[k]) || /^\d{4}-\d{2}-\d{2}$/.test(String(details[k])))) details[k] = v
+  }
+  return {
+    ...c, details,
+    amount: c.amount.trim() ? c.amount : r.amount ?? '',
+    date: r.date ?? c.date,
+    vendor: c.vendor.trim() ? c.vendor : r.vendor,
+    description: c.description.trim() ? c.description : r.description,
+  }
+}
+
 const isBlankCost = (c: CostDraft) =>
   !c.amount.trim() && !c.vendor.trim() && !c.receipt && !c.description.trim() &&
   !str(c.details, 'from').trim() && !str(c.details, 'to').trim() && !str(c.details, 'city').trim() && !str(c.details, 'who').trim()
@@ -186,6 +203,48 @@ export function TripBuilder({ defaultEntity, trip, store, onDone, onCancel }: {
     localStorage.setItem(PAY_KEY, v)
   }
   const addCost = (kind: TripCostKind) => setCosts([...costs, newCost(kind, f.start, f.end, payWith)])
+  const [scanning, setScanning] = useState('')
+  /** Reads several receipts and adds a cost for each, in the right section with its fields filled. */
+  async function scanReceipts(files: File[]) {
+    const added: CostDraft[] = []
+    const { extractReceiptText } = await import('./ocr')
+    for (const [i, file] of files.entries()) {
+      setScanning(`Reading receipt ${i + 1} of ${files.length}…`)
+      let read: TripReceiptRead | null = null
+      if (file.size <= MAX_BYTES) { try { read = readTripReceipt(await extractReceiptText(file, () => {}, () => {})) } catch { read = null } }
+      const kind = read?.kind ?? 'other'
+      const fresh = newCost(kind, f.start, f.end, payWith)
+      // What kind of ground cost it is comes from the receipt (gas, rental car, parking...).
+      const base = read?.details.type ? { ...fresh, details: { ...fresh.details, type: read.details.type } } : fresh
+      added.push(read ? { ...applyRead(base, read), receipt: file } : { ...base, receipt: file })
+    }
+    setScanning('')
+    setCosts((cs) => [...cs, ...added])
+  }
+  /** "Add the drive back": same day, next day or a date picked (Patrick 2026-12-13). */
+  const [returnFrom, setReturnFrom] = useState<{ day: number; date: string } | null>(null)
+  function addReturn(dayKey: number, when: string) {
+    const day = days.find((d) => d.key === dayKey)
+    if (!day || !when) return
+    const legs = day.legs
+    const back: LegDraft = { from: legs[legs.length - 1].to, to: legs[0].from, miles: '' }
+    // Same route back: the miles are usually the same as the drive there.
+    const out = legs.map((l) => parseMiles(l.miles))
+    if (out.every((x) => x !== null)) back.miles = miles(out.reduce<number>((t, x) => t + (x ?? 0), 0))
+    if (when === day.date) {
+      setDays(days.map((d) => (d.key === dayKey ? { ...d, legs: [...d.legs, back] } : d)))
+    } else {
+      const there = days.find((d) => d.date === when) ?? days.find((d) => d.key !== dayKey && isBlankDay(d))
+      if (there) {
+        const keep = there.legs.filter((l) => l.from.trim() || l.to.trim() || l.miles.trim())
+        setDays(days.map((d) => (d.key === there.key ? { ...d, date: when, legs: [...keep, back] } : d)).sort((a, b) => a.date.localeCompare(b.date)))
+      } else {
+        setDays([...days, { key: key(), date: when, legs: [back] }].sort((a, b) => a.date.localeCompare(b.date)))
+      }
+      if (when > f.end) setF({ ...f, end: when })
+    }
+    setReturnFrom(null)
+  }
   const addRental = () => {
     const end = f.end > f.start ? f.end : addDays(f.start, 1)
     const car = newCost('ground', f.start, f.end, payWith)
@@ -344,6 +403,38 @@ export function TripBuilder({ defaultEntity, trip, store, onDone, onCancel }: {
       }} />}
       <ErrorNote error={store ? store.removeError : removeCost.error} />
 
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line bg-page px-4 py-3 text-sm">
+        <span className="flex-1"><span className="font-medium">Have receipts?</span> <span className="text-muted">Add them all at once: each is read on this device and
+          lands in the right section (lodging, meals, gas, flights...) with its amount, dates and vendor filled in. Check them before saving.</span></span>
+        {scanning ? <span className="text-muted">{scanning}</span> : (
+          <label className="cursor-pointer rounded-lg bg-accent-soft px-3 py-2 font-medium text-accent hover:bg-accent/15">
+            Scan receipts
+            <input type="file" multiple accept="image/*,application/pdf" className="sr-only"
+              onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void scanReceipts(fs) }} />
+          </label>
+        )}
+      </div>
+      {returnFrom && (() => {
+        const d = days.find((x) => x.key === returnFrom.day)
+        if (!d) return null
+        const next = addDays(d.date || f.start, 1)
+        return (
+          <Dialog open title={`Drive back to ${d.legs[0]?.from.trim() || 'the start'}`} onClose={() => setReturnFrom(null)}>
+            <p className="mb-4 text-sm text-muted">When did you drive back?</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Button type="button" variant="secondary" onClick={() => addReturn(d.key, d.date)}>Same day<span className="block text-xs font-normal text-muted">{formatDate(d.date)}</span></Button>
+              <Button type="button" variant="secondary" onClick={() => addReturn(d.key, next)}>Next day<span className="block text-xs font-normal text-muted">{formatDate(next)}</span></Button>
+              <div className="rounded-lg border border-line p-2">
+                <p className="mb-1 text-sm font-medium">Custom</p>
+                <Input type="date" min={d.date} value={returnFrom.date} onChange={(e) => setReturnFrom({ ...returnFrom, date: e.target.value })} />
+                <Button type="button" className="mt-2 w-full" disabled={!returnFrom.date || returnFrom.date < d.date} onClick={() => addReturn(d.key, returnFrom.date)}>Use this date</Button>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-muted">A later date gets its own drive day{returnFrom.date > f.end || next > f.end ? ', and the trip end date moves to match' : ''}.</p>
+          </Dialog>
+        )
+      })()}
+
       <p className="text-xs text-muted">Leave anything you don't have yet blank. You can add to this trip later from {store ? 'the trip list' : "its business's Cash Flow tab"}.</p>
 
       {(mode === 'fly' || flights.length > 0) && (
@@ -354,6 +445,7 @@ export function TripBuilder({ defaultEntity, trip, store, onDone, onCancel }: {
           add={['+ Add a drive day', addDay]}>
           {days.map((d, i) => (
             <DriveDayEditor key={d.key} day={d} index={i} start={f.start} end={f.end} calc={dayCalc[i]}
+              onReturn={() => setReturnFrom({ day: d.key, date: addDays(d.date || f.start, 1) })}
               onChange={(p) => setDays(days.map((x) => (x.key === d.key ? { ...x, ...p } : x)))}
               onRemove={() => setDays(days.filter((x) => x.key !== d.key))} />
           ))}
@@ -490,15 +582,15 @@ function CostRow({ c, payOptions, onChange, onRemove }: {
         <Field label="Paid with"><Select value={c.account} onChange={(e) => onChange({ account: e.target.value })} options={payOptions} /></Field>
       </div>
       <div className="mt-2 flex items-center gap-4 text-sm">
-        <CostReceipt file={c.receipt} onFile={(file, total) => onChange({ receipt: file, ...(total && !c.amount.trim() ? { amount: total } : {}) })} />
+        <CostReceipt file={c.receipt} kind={c.kind} onFile={(file, read) => onChange(read ? { ...applyRead({ ...c, receipt: file }, read), receipt: file } : { receipt: file })} />
         <button type="button" className="ml-auto text-muted hover:text-problem" onClick={onRemove}>Remove</button>
       </div>
     </div>
   )
 }
 
-/** A small receipt picker for one trip cost; reads the total in the browser when the amount is still blank. */
-function CostReceipt({ file, onFile }: { file: File | null; onFile: (f: File | null, total?: string) => void }) {
+/** A small receipt picker for one trip cost; reads it in the browser and fills the cost's blank fields. */
+function CostReceipt({ file, kind, onFile }: { file: File | null; kind: TripCostKind; onFile: (f: File | null, read?: TripReceiptRead) => void }) {
   const [reading, setReading] = useState(false)
   async function pick(f: File | null) {
     onFile(f)
@@ -506,8 +598,7 @@ function CostReceipt({ file, onFile }: { file: File | null; onFile: (f: File | n
     setReading(true)
     try {
       const { extractReceiptText } = await import('./ocr')
-      const g = parseReceipt(await extractReceiptText(f, () => {}, () => {}))
-      if (g.total) onFile(f, g.total)
+      onFile(f, readTripReceipt(await extractReceiptText(f, () => {}, () => {}), kind))
     } catch { /* the file is still kept */ } finally { setReading(false) }
   }
   return file ? (
@@ -524,26 +615,26 @@ function CostReceipt({ file, onFile }: { file: File | null; onFile: (f: File | n
   )
 }
 
-function DriveDayEditor({ day, index, start, end, calc, onChange, onRemove }: {
+function DriveDayEditor({ day, index, start, end, calc, onChange, onRemove, onReturn }: {
   day: DayDraft; index: number; start: string; end: string; calc: { miles: number | null; amount: bigint | null }
-  onChange: (p: Partial<DayDraft>) => void; onRemove: () => void
+  onChange: (p: Partial<DayDraft>) => void; onRemove: () => void; onReturn?: () => void
 }) {
   return (
     <div className="rounded-lg border border-line p-3">
       <div className="mb-2 flex items-center gap-3">
-        <Input type="date" aria-label={`Drive day ${index + 1} date`} className="max-w-44" min={start} max={end} value={day.date}
+        <Input type="date" aria-label={`Drive day ${index + 1} date`} className="max-w-44" min={start} max={onReturn ? undefined : end} value={day.date}
           onChange={(e) => onChange({ date: e.target.value })} />
         <span className="text-sm text-muted tabular">
           {calc.miles !== null && `${miles(calc.miles)} mi`}{calc.amount !== null && ` · ${formatMoney(calc.amount)}`}
         </span>
         <button type="button" className="ml-auto text-sm text-muted hover:text-problem" onClick={onRemove}>Remove</button>
       </div>
-      <LegsEditor legs={day.legs} label={`Day ${index + 1}`} onChange={(legs) => onChange({ legs })} />
+      <LegsEditor legs={day.legs} label={`Day ${index + 1}`} onChange={(legs) => onChange({ legs })} onReturn={onReturn} />
     </div>
   )
 }
 
-function LegsEditor({ legs, label, onChange }: { legs: LegDraft[]; label: string; onChange: (legs: LegDraft[]) => void }) {
+function LegsEditor({ legs, label, onChange, onReturn }: { legs: LegDraft[]; label: string; onChange: (legs: LegDraft[]) => void; onReturn?: () => void }) {
   const setLeg = (k: number, p: Partial<LegDraft>) => onChange(legs.map((l, j) => (j === k ? { ...l, ...p } : l)))
   const last = legs[legs.length - 1]
   return (
@@ -563,7 +654,7 @@ function LegsEditor({ legs, label, onChange }: { legs: LegDraft[]; label: string
       <div className="mt-2 flex gap-4 text-sm">
         <button type="button" className="text-accent" onClick={() => onChange([...legs, blankLeg(last?.to ?? '')])}>+ Add a leg</button>
         {legs[0]?.from.trim() && (
-          <button type="button" className="text-accent" onClick={() => onChange([...legs, { from: last.to, to: legs[0].from, miles: '' }])}>
+          <button type="button" className="text-accent" onClick={() => (onReturn ? onReturn() : onChange([...legs, { from: last.to, to: legs[0].from, miles: '' }]))}>
             + Add the drive back to {legs[0].from.trim()}
           </button>
         )}
