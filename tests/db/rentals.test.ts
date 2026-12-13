@@ -87,3 +87,28 @@ test('the history Patrick gave is loaded once, with the catch-up water payment s
     expect(prop).toEqual({ r: 200000, mp: 165000 })
   })
 })
+
+test('lawn care and cleaning are logged for May-Nov', async () => {
+  await as(db, owner, async (q) => {
+    const r = (await q(`select b.name, count(*)::int as n, sum(e.amount_minor)::int as t from rental_entries e join rental_bills b on b.id = e.bill_id
+                         where b.name in ('Lawn care', 'Cleaning') group by b.name order by b.name`)).rows
+    expect(r).toEqual([{ name: 'Cleaning', n: 7, t: 7 * 16100 }, { name: 'Lawn care', n: 7, t: 7 * 5000 }])
+  })
+})
+
+test('a rental trip posts mileage and costs as travel, and can be added to', async () => {
+  await as(db, owner, async (q) => {
+    await q(`insert into mileage_rates (year, rate_tenth_cents) values (2026, 725) on conflict (year) do nothing`)
+    const info = { name: 'Lawn and repairs', purpose: 'Fix the fence', start: '2026-12-05', end: '2026-12-07', mode: 'drive', locations: [{ city: 'Ladson', region: 'SC', country: '' }] }
+    const days = [{ date: '2026-12-05', legs: [{ from: 'Home', to: 'Ladson', miles_tenths: 2500 }] }]
+    const items = [{ kind: 'lodging', date: '2026-12-07', amount_minor: '15000', vendor: 'Hampton Inn', description: 'Lodging', details: { check_in: '2026-12-05' }, paid_with: 'Personal card' }]
+    const res = (await q('select public.save_rental_trip(null, $1, $2, $3, $4) as r', [house, info, JSON.stringify(days), JSON.stringify(items)])).rows[0].r
+    expect(res.days).toHaveLength(1)
+    const rows = (await q(`select trip_kind, category, amount_minor::int as a from rental_entries where trip_id = $1 order by trip_kind`, [res.trip])).rows
+    expect(rows).toEqual([{ trip_kind: 'drive', category: 'travel', a: 18125 }, { trip_kind: 'lodging', category: 'travel', a: 15000 }])
+    await expect(q('select public.save_rental_trip($1, $2, $3, $4, $5)', [res.trip, house, info, JSON.stringify(days), '[]'])).rejects.toThrow(/already has a drive day/)
+  })
+  await as(db, other, async (q) => {
+    await expect(q(`select public.save_rental_trip(null, $1, '{"purpose":"x","start":"2026-12-01","end":"2026-12-01"}', '[]', '[]')`, [house])).rejects.toThrow()
+  })
+})
