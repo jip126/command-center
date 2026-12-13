@@ -16,6 +16,7 @@ import { Subscriptions } from './modules/spending/Subscriptions'
 import { Codb } from './modules/spending/SharedBills'
 import { PattinHoldings } from './modules/spending/PattinHoldings'
 import { AllExpenses } from './modules/spending/AllExpenses'
+import { RentalPage, RentalsHome } from './modules/rentals/Rentals'
 import { Documents } from './modules/documents/Documents'
 import { Tasks } from './modules/tasks/Tasks'
 import { CpaExport } from './modules/reports/CpaExport'
@@ -60,6 +61,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="shared-bills" element={<Navigate to="/codb" replace />} />
                 <Route path="blockers" element={<Navigate to="/" replace />} />
                 <Route path="expenses" element={<AllExpenses />} />
+                <Route path="rentals" element={<RentalsHome />} />
+                <Route path="rentals/:propertyId/:tab?" element={<RentalPage />} />
                 <Route path="cash-flow" element={<Navigate to="/" replace />} />
                 <Route path="subscriptions" element={<Navigate to="/" replace />} />
                 {acrossNav.map((i) => (
