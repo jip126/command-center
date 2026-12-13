@@ -9,11 +9,12 @@ import { addressOf, detailTable, scheduleETable } from './report'
 import { monthLabel, monthOf, recentMonths, rentalFlags, ym } from './flags'
 import { categories, categoryLabel, categoryOf, depreciationFor, isMoneyIn, receiptOptional, totals } from './categories'
 import { EntryDialog, MortgageDialog } from './EntryDialog'
+import { RentalTrips } from './RentalTrips'
 import { openReceipt, useRentalBills, useRentalEntries, useRentalProperties, useSaveBill, useSaveProperty,
   type RentalBill, type RentalEntry, type RentalProperty } from './api'
 
 const tabs = [
-  ['', 'Overview'], ['money', 'Income and expenses'], ['bills', 'Bills'], ['details', 'Property details'], ['taxes', 'Tax summary'],
+  ['', 'Overview'], ['money', 'Income and expenses'], ['bills', 'Bills'], ['trips', 'Trips'], ['details', 'Property details'], ['taxes', 'Tax summary'],
 ] as const
 
 const m = (v: number | string | null | undefined) => (v == null ? '—' : formatMoney(BigInt(v)))
@@ -97,6 +98,7 @@ export function RentalPage() {
       {tab === '' && <Overview p={p} />}
       {tab === 'money' && <Money p={p} />}
       {tab === 'bills' && <Bills p={p} />}
+      {tab === 'trips' && <RentalTrips p={p} />}
       {tab === 'details' && <Details p={p} />}
       {tab === 'taxes' && <Taxes p={p} />}
     </div>
@@ -171,6 +173,7 @@ function Money({ p }: { p: RentalProperty }) {
   const [year, setYear] = useState(String(new Date().getFullYear()))
   const [open, setOpen] = useState<null | { entry?: RentalEntry; category?: string }>(null)
   const [mortgage, setMortgage] = useState<null | { group?: RentalEntry[] }>(null)
+  const nav = useNavigate()
   const all = entries.data ?? []
   const years = [...new Set([String(new Date().getFullYear()), ...all.map((e) => e.entry_date.slice(0, 4))])].sort().reverse()
   const rows = all.filter((e) => e.entry_date.startsWith(year))
@@ -214,7 +217,7 @@ function Money({ p }: { p: RentalProperty }) {
             const into = !group && isMoneyIn(e.category)
             return (
               <tr key={key} className="cursor-pointer hover:bg-stone-50"
-                onClick={() => (group ? setMortgage({ group: items }) : setOpen({ entry: e }))}>
+                onClick={() => (e.trip_id ? nav(`/rentals/${p.id}/trips`) : group ? setMortgage({ group: items }) : setOpen({ entry: e }))}>
                 <Td className="whitespace-nowrap">{formatDate(e.entry_date)}</Td>
                 <Td>{group ? <>Mortgage payment<span className="block text-xs text-muted">
                   {items.map((x) => `${categoryLabel(x.category).replace('Mortgage ', '')} ${formatMoney(BigInt(x.amount_minor))}`).join(' · ')}</span></>
@@ -230,7 +233,7 @@ function Money({ p }: { p: RentalProperty }) {
           })}
         </Table>
       </Card>
-      <p className="mt-4 text-xs text-muted">Click an entry to change or remove it. Mortgage interest is the only part of a mortgage payment that is an expense;
+      <p className="mt-4 text-xs text-muted">Click an entry to change or remove it (trip costs open the Trips tab). Mortgage interest is the only part of a mortgage payment that is an expense;
         at year end, check it against Form 1098 from the lender and log the property tax and insurance the lender paid from escrow.</p>
       {open && <EntryDialog property={p} bills={bills.data ?? []} entry={open.entry} preset={{ category: open.category }} onClose={() => setOpen(null)} />}
       {mortgage && <MortgageDialog property={p} group={mortgage.group} onClose={() => setMortgage(null)} />}

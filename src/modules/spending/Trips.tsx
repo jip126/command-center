@@ -7,7 +7,7 @@ import { latestPath, MAX_BYTES, openFile, saveReceipt } from '../documents/api'
 import {
   isAutoPersonal, isPersonalChoice, mileageAmount, parseMiles, personalChoices, rateLabel, resolvePayFrom,
   useFinancialAccounts, useMileageRates, useRemoveTripCost, useSaveTrip, useTrips, useVoidTrip,
-  type TravelMode, type Trip, type TripCost, type TripCostInput, type TripCostKind, type TripLeg, type TripPlace,
+  type TravelMode, type Trip, type TripCost, type TripCostInput, type TripCostKind, type TripInfo, type TripLeg, type TripPlace,
 } from './api'
 import { parseReceipt } from './receipt'
 
@@ -20,6 +20,19 @@ type Details = Record<string, string | boolean>
 type CostDraft = {
   key: number; kind: TripCostKind; date: string; amount: string; account: string; vendor: string; description: string
   details: Details; receipt: File | null
+}
+
+/**
+ * Where a trip is saved when it isn't a business's: the rental property keeps its
+ * trips in its own tables (Patrick 2026-12-13, "same format as regular trips").
+ */
+export type TripStore = {
+  owner: string
+  save: (v: { trip: string | null; info: TripInfo; days: { date: string; legs: TripLeg[] }[]; items: (TripCostInput & { paid_with: string })[] }) => Promise<{ items: string[] }>
+  saveReceipt: (itemId: string, file: File) => Promise<void>
+  removeCost: (id: string) => void
+  removing: boolean
+  removeError: unknown
 }
 
 let nextKey = 1
@@ -95,8 +108,8 @@ const follow = <T,>(v: T, from: string, to: string): T => (v === from ? (to as T
  * inside it (drive days, flights, lodging, meals, getting around, anything else).
  * Opened with `trip` to add more to a trip already logged.
  */
-export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
-  defaultEntity?: string; trip?: Trip; onDone: () => void; onCancel: () => void
+export function TripBuilder({ defaultEntity, trip, store, onDone, onCancel }: {
+  defaultEntity?: string; trip?: Trip; store?: TripStore; onDone: () => void; onCancel: () => void
 }) {
   const entities = useEntities()
   const accounts = useFinancialAccounts()
@@ -110,7 +123,7 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
     start: start0, end: trip?.end_date ?? start0, metWith: trip?.met_with ?? '', discussed: trip?.discussed ?? '', treatment: 'due_to_owner',
   })
   const [places, setPlaces] = useState<TripPlace[]>(trip?.locations?.length ? trip.locations : [{ city: '', region: '', country: '' }])
-  const [payWith, setPayWith] = useState(PAY_DEFAULT())
+  const [payWith, setPayWith] = useState(() => (store ? (isPersonalChoice(PAY_DEFAULT()) ? PAY_DEFAULT() : personalChoices[1][0]) : PAY_DEFAULT()))
   const [days, setDays] = useState<DayDraft[]>([])
   const [costs, setCosts] = useState<CostDraft[]>([])
   const [rental, setRental] = useState<'yes' | 'no' | null>(null)
@@ -120,7 +133,7 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
   const [receiptError, setReceiptError] = useState<unknown>(null)
 
   const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
-  const payOptions = [['', 'Choose…'] as const, ...personalChoices, ...(accounts.data ?? []).filter((a) => a.is_active && !isAutoPersonal(a))
+  const payOptions = store ? personalChoices : [['', 'Choose…'] as const, ...personalChoices, ...(accounts.data ?? []).filter((a) => a.is_active && !isAutoPersonal(a))
     .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''} (${name(a.entity_id)})`] as const)]
   const isPersonal = (v: string) => isPersonalChoice(v) || accounts.data?.find((a) => a.id === v)?.ownership === 'personal'
 
@@ -136,7 +149,7 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
   const liveCosts = costs.filter((c) => !isBlankCost(c))
   const newTotal = days.reduce((t, d, i) => t + (isBlankDay(d) ? 0n : dayCalc[i].amount ?? 0n), 0n)
     + liveCosts.reduce((t, c) => t + (cents(c.amount) ?? 0n), 0n)
-  const showTreatment = liveDays.length > 0 || liveCosts.some((c) => isPersonal(c.account))
+  const showTreatment = !store && (liveDays.length > 0 || liveCosts.some((c) => isPersonal(c.account)))
 
   function chooseMode(m: TravelMode) {
     setMode(m)
@@ -214,28 +227,29 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
     setSaving(true)
     try {
       const resolved = new Map<string, string>()
-      for (const v of new Set(liveCosts.map((c) => c.account))) resolved.set(v, await resolvePayFrom(v, accounts.data ?? []))
+      for (const v of new Set(liveCosts.map((c) => c.account))) resolved.set(v, store ? v : await resolvePayFrom(v, accounts.data ?? []))
       const items: TripCostInput[] = liveCosts.map((c) => ({
         kind: c.kind, date: c.date, amount_minor: cents(c.amount)!.toString(), account: resolved.get(c.account)!,
         vendor: c.vendor.trim() || null, description: describe(c),
         details: Object.fromEntries(Object.entries(c.details).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])),
       }))
-      const result = await save.mutateAsync({
-        trip: trip?.id ?? null, entity: f.entity, ownerTreatment: f.treatment,
-        info: {
+      const info: TripInfo = {
           name: f.name.trim(), purpose: f.purpose.trim(), start: f.start, end: f.end, mode, met_with: f.metWith.trim(), discussed: f.discussed.trim(),
           locations: places.map((p) => ({ city: p.city.trim(), region: p.region.trim(), country: p.country.trim() })).filter((p) => placeLabel(p)),
-        },
-        days: sorted.map((d) => {
-          const i = days.indexOf(d)
-          return { date: d.date, legs: d.legs.map((l, k): TripLeg => ({ from: l.from.trim(), to: l.to.trim(), miles_tenths: dayCalc[i].parsed[k]! })) }
-        }),
-        items,
+      }
+      const dayRows = sorted.map((d) => {
+        const i = days.indexOf(d)
+        return { date: d.date, legs: d.legs.map((l, k): TripLeg => ({ from: l.from.trim(), to: l.to.trim(), miles_tenths: dayCalc[i].parsed[k]! })) }
       })
+      const result = store
+        ? await store.save({ trip: trip?.id ?? null, info, days: dayRows,
+            items: items.map((it, i) => ({ ...it, paid_with: payOptions.find(([v]) => v === liveCosts[i].account)?.[1] ?? '' })) })
+        : await save.mutateAsync({ trip: trip?.id ?? null, entity: f.entity, ownerTreatment: f.treatment, info, days: dayRows, items })
       // The trip is saved; receipts follow, one per cost.
       try {
         for (const [i, c] of liveCosts.entries()) {
-          if (c.receipt) await saveReceipt(f.entity, result.items[i], c.receipt, `Receipt: ${c.vendor.trim() || describe(c)}`, c.date)
+          if (c.receipt && store) await store.saveReceipt(result.items[i], c.receipt)
+          else if (c.receipt) await saveReceipt(f.entity, result.items[i], c.receipt, `Receipt: ${c.vendor.trim() || describe(c)}`, c.date)
         }
       } catch (err) {
         setReceiptError(err)
@@ -289,15 +303,17 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
 
       <Section title="The trip">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Trip name"><Input required value={f.name} placeholder="Austin publisher meetings" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="Trip name"><Input required value={f.name} placeholder={store ? 'Fix the fence' : 'Austin publisher meetings'} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Whose trip is this?">
-            <Select required value={f.entity} disabled={!!trip} onChange={(e) => setF({ ...f, entity: e.target.value })}
-              options={[['', 'Choose a business…'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
+            {store ? <Input value={store.owner} disabled readOnly /> : (
+              <Select required value={f.entity} disabled={!!trip} onChange={(e) => setF({ ...f, entity: e.target.value })}
+                options={[['', 'Choose a business…'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
+            )}
           </Field>
           <Field label="Trip starts"><Input type="date" required value={f.start} onChange={(e) => setDates(e.target.value, f.end)} /></Field>
           <Field label="Trip ends"><Input type="date" required min={f.start} value={f.end} onChange={(e) => setDates(f.start, e.target.value)} /></Field>
         </div>
-        <Field label="Business purpose"><Input required value={f.purpose} placeholder="Meet the publisher and review the build" onChange={(e) => setF({ ...f, purpose: e.target.value })} /></Field>
+        <Field label={store ? 'Purpose' : 'Business purpose'}><Input required value={f.purpose} placeholder={store ? 'Repairs, yard work, tenant turnover, inspection' : 'Meet the publisher and review the build'} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></Field>
         <div>
           <p className="mb-1 text-sm font-medium">Places</p>
           <div className="space-y-2">
@@ -315,18 +331,20 @@ export function TripBuilder({ defaultEntity, trip, onDone, onCancel }: {
           <button type="button" className="mt-2 text-sm text-accent" onClick={() => setPlaces([...places, { city: '', region: '', country: '' }])}>+ Add a place</button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Who you met with"><Input value={f.metWith} placeholder="Names and companies" onChange={(e) => setF({ ...f, metWith: e.target.value })} /></Field>
+          <Field label={store ? 'Who you met (contractors, tenant)' : 'Who you met with'}><Input value={f.metWith} placeholder="Names and companies" onChange={(e) => setF({ ...f, metWith: e.target.value })} /></Field>
           <Field label="Usually paid with" hint="New costs start with this. Change any one below.">
             <Select value={payWith} onChange={(e) => changePayWith(e.target.value)} options={payOptions} />
           </Field>
         </div>
-        <Field label="What was discussed"><TextArea rows={2} value={f.discussed} onChange={(e) => setF({ ...f, discussed: e.target.value })} /></Field>
+        <Field label={store ? 'What was done' : 'What was discussed'}><TextArea rows={2} value={f.discussed} onChange={(e) => setF({ ...f, discussed: e.target.value })} /></Field>
       </Section>
 
-      {existing.length > 0 && trip && <ExistingCosts trip={trip} busy={removeCost.isPending} onRemove={(id) => { if (confirm('Remove this cost from the trip? Its expense is voided with a reversing entry; nothing is deleted.')) removeCost.mutate(id) }} />}
-      <ErrorNote error={removeCost.error} />
+      {existing.length > 0 && trip && <ExistingCosts trip={trip} busy={store ? store.removing : removeCost.isPending} onRemove={(id) => {
+        if (confirm('Remove this cost from the trip? Its expense is voided; nothing is deleted.')) { if (store) store.removeCost(id); else removeCost.mutate(id) }
+      }} />}
+      <ErrorNote error={store ? store.removeError : removeCost.error} />
 
-      <p className="text-xs text-muted">Leave anything you don't have yet blank. You can add to this trip later from its business's Cash Flow tab.</p>
+      <p className="text-xs text-muted">Leave anything you don't have yet blank. You can add to this trip later from {store ? 'the trip list' : "its business's Cash Flow tab"}.</p>
 
       {(mode === 'fly' || flights.length > 0) && (
         <Section title="Flights" add={['+ Add a flight', () => addCost('flight')]}>{costRows('flight')}</Section>
@@ -662,21 +680,37 @@ export function TripLog({ entityId }: { entityId: string }) {
   const trips = useTrips(entityId)
   const voidTrip = useVoidTrip()
   const removeCost = useRemoveTripCost()
+  const list = (trips.data ?? []).filter((t) => t.status === 'posted')
+  if (list.length === 0) return null
+  return (
+    <TripLogView list={list} error={voidTrip.error ?? removeCost.error} voiding={voidTrip.isPending} removing={removeCost.isPending}
+      onVoid={(t) => voidTrip.mutate({ trip: t.id, reason: 'trip removed in the trip log' })}
+      onRemove={(id) => removeCost.mutate(id)}
+      openReceipt={async (doc) => { const v = await latestPath(doc); if (v) await openFile(v.storage_path, v.file_name) }}
+      editor={(t, close) => <TripBuilder trip={t} onDone={close} onCancel={close} />} />
+  )
+}
+
+/** The list of trips with their costs; shared by businesses and the rental property. */
+export function TripLogView({ list, error, voiding, removing, onVoid, onRemove, openReceipt, editor, title = 'Trips and mileage' }: {
+  list: Trip[]; error: unknown; voiding: boolean; removing: boolean; onVoid: (t: Trip) => void; onRemove: (id: string) => void
+  openReceipt: (ref: string) => Promise<void>; editor: (t: Trip, close: () => void) => ReactNode; title?: string
+}) {
   const [open, setOpen] = useState<string | null>(null)
   const [editingId, setEditing] = useState<string | null>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
-  const list = (trips.data ?? []).filter((t) => t.status === 'posted')
   const editing = list.find((t) => t.id === editingId)
-  if (list.length === 0) return null
+  const removeCost = { isPending: removing }
+  const voidTrip = { isPending: voiding }
   const viewReceipt = async (doc: string) => {
     setReceiptError(null)
-    try { const v = await latestPath(doc); if (v) await openFile(v.storage_path, v.file_name) } catch (e) { setReceiptError(e) }
+    try { await openReceipt(doc) } catch (e) { setReceiptError(e) }
   }
-  const remove = (detail: string) => { if (confirm('Remove this cost from the trip? Its expense is voided with a reversing entry; nothing is deleted.')) removeCost.mutate(detail) }
+  const remove = (detail: string) => { if (confirm('Remove this cost from the trip? Its expense is voided; nothing is deleted.')) onRemove(detail) }
 
   return (
-    <Card title="Trips and mileage">
-      <ErrorNote error={voidTrip.error ?? removeCost.error ?? receiptError} />
+    <Card title={title}>
+      <ErrorNote error={error ?? receiptError} />
       <div className="divide-y divide-line">
         {list.map((t) => (
           <Fragment key={t.id}>
@@ -730,7 +764,7 @@ export function TripLog({ entityId }: { entityId: string }) {
                 {t.days.length + t.items.length === 0 && <p className="mt-2 text-muted">No costs on this trip yet.</p>}
                 <div className="mt-3 flex justify-end gap-2">
                   <Button type="button" variant="quiet" disabled={voidTrip.isPending}
-                    onClick={() => { if (confirm('Remove this whole trip? All of its expenses are voided with reversing entries; nothing is deleted.')) voidTrip.mutate({ trip: t.id, reason: 'trip removed in the trip log' }) }}>
+                    onClick={() => { if (confirm('Remove this whole trip? All of its expenses are voided; nothing is deleted.')) onVoid(t) }}>
                     Remove trip
                   </Button>
                   <Button type="button" variant="secondary" onClick={() => setEditing(t.id)}>Add to this trip</Button>
@@ -742,7 +776,7 @@ export function TripLog({ entityId }: { entityId: string }) {
       </div>
       {editing && (
         <Dialog open wide title={`Add to ${tripTitle(editing)}`} onClose={() => setEditing(null)}>
-          <TripBuilder trip={editing} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
+          {editor(editing, () => setEditing(null))}
         </Dialog>
       )}
     </Card>
