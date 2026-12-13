@@ -23,7 +23,7 @@ test('the owner logs rent, expenses and a split mortgage payment', async () => {
       await q(`insert into rental_entries (property_id, entry_date, category, amount_minor, group_id)
                values ($1, '2026-12-01', $2, $3, '00000000-0000-0000-0000-000000000001')`, [house, c, a])
     }
-    const n = await q('select count(*)::int as n from rental_entries where property_id = $1', [house])
+    const n = await q('select count(*)::int as n from rental_entries where property_id = $1 and created_by is not null', [house])
     expect(n.rows[0].n).toBe(4)
     await expect(q(`insert into rental_entries (property_id, entry_date, category, amount_minor) values ($1, '2026-12-01', 'gambling', 1)`, [house]))
       .rejects.toThrow()
@@ -67,5 +67,23 @@ test('an export of only the rental can be logged by the owner', async () => {
   await as(db, other, async (q) => {
     await expect(q(`insert into cpa_exports (entity_ids, rental_property_ids, period_from, period_to, formats, file_name)
              values ('{}', array[$1]::uuid[], '2026-01-01', '2026-12-31', '{pdf}', 'x.zip')`, [house])).rejects.toThrow()
+  })
+})
+
+test('the history Patrick gave is loaded once, with the catch-up water payment spread over Jun-Nov', async () => {
+  await as(db, owner, async (q) => {
+    const sums = (await q(`select category, count(*)::int as n, sum(amount_minor)::bigint as total from rental_entries
+                            where property_id = $1 and created_by is null group by category order by category`, [house])).rows
+    expect(sums.find((r) => r.category === 'rent')).toEqual({ category: 'rent', n: 8, total: '1600000' })
+    const water = (await q(`select to_char(period_month, 'YYYY-MM') as m, amount_minor::int as a from rental_entries e
+                            join rental_bills b on b.id = e.bill_id where b.name = 'Water and sewer' order by period_month`)).rows
+    expect(water.map((w) => w.m)).toEqual(['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
+    expect(water.slice(2, 8).reduce((s, w) => s + w.a, 0)).toBe(74572)
+    const elec = (await q(`select sum(amount_minor)::int as t from rental_entries e join rental_bills b on b.id = e.bill_id where b.name = 'Electricity'`)).rows[0].t
+    expect(elec).toBe(15895 + 23450 + 31504 + 32011 + 29782 + 22110 + 15378)
+    const net = (await q(`select count(*)::int as n, min(entry_date)::text as d from rental_entries e join rental_bills b on b.id = e.bill_id where b.name = 'Internet'`)).rows[0]
+    expect(net).toEqual({ n: 6, d: '2026-05-08' })
+    const prop = (await q('select monthly_rent_minor::int as r, mortgage_payment_minor::int as mp from rental_properties where id = $1', [house])).rows[0]
+    expect(prop).toEqual({ r: 200000, mp: 165000 })
   })
 })
