@@ -32,7 +32,7 @@ export const useLedger = (entity: string | undefined, from: string, to: string, 
 export const useExpenseRows = (entity: string | undefined, from: string, to: string, enabled: boolean) =>
   useQuery({ queryKey: ['expense_rows', entity, from, to], enabled: !!entity && enabled, queryFn: () => fetchExpenses(entity!, from, to) })
 
-export type ExportLog = { id: string; entity_ids: string[]; period_from: string; period_to: string; formats: string[]
+export type ExportLog = { id: string; entity_ids: string[]; rental_property_ids?: string[]; period_from: string; period_to: string; formats: string[]
   included_ein: boolean; included_documents: boolean; file_name: string; created_at: string }
 
 export const useExportLog = () =>

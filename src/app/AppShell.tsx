@@ -5,6 +5,7 @@ import { useEntities } from '../modules/entities/api'
 import { NotificationBell } from '../modules/notifications/Bell'
 import { QuickExpense } from '../modules/spending/QuickExpense'
 import { useCardPurchases } from '../modules/spending/api'
+import { useRentalProperties } from '../modules/rentals/api'
 import { Badge, Button } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
 import { GearMenu } from './GearMenu'
@@ -23,6 +24,7 @@ export function AppShell() {
   const current = entities.data?.find((e) => e.id === businessId)
   const [quick, setQuick] = useState(false)
   const cardPurchases = useCardPurchases()
+  const rentals = useRentalProperties()
   const toAssign = (cardPurchases.data ?? []).filter((p) => p.review_status === 'unreviewed').length
 
   // "N" opens quick expense from anywhere, unless the user is typing or a dialog is open.
@@ -67,6 +69,11 @@ export function AppShell() {
               {toAssign > 0 && <Badge tone="attention">{toAssign}</Badge>}</span>
           </NavLink>
           <NavLink to="/codb" className={linkClass} title="Cost of doing business: shared monthly bills">CODB</NavLink>
+          {/* Personal rental property: kept apart from the businesses (Patrick 2026-12-13). */}
+          <div className="mt-4 border-t border-line pt-4">
+            <NavLink to="/rentals" className={linkClass} title="Personally owned rental property, reported on Schedule E">
+              {(rentals.data ?? []).length > 1 ? 'Rental properties' : 'Rental property'}</NavLink>
+          </div>
           {acrossNav.length > 0 && <p className="px-3 pb-1 pt-5 text-xs font-medium uppercase tracking-wide text-muted">Across all businesses</p>}
           {acrossNav.map((item) => (
             <NavLink key={item.path} to={item.path} end className={linkClass}>{item.label}</NavLink>

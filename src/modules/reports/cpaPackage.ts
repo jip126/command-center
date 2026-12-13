@@ -8,10 +8,15 @@ import type { EntityType, LegalEntity } from '../entities/types'
 import { fetchActivity, fetchExpenses, fetchLedger } from './api'
 import { balanceSheet, type Period } from './build'
 import { buildReport, reportList, type ReportKey } from './catalog'
+import { downloadReceipt, fetchRentalEntries, type RentalProperty } from '../rentals/api'
+import { receiptOptional } from '../rentals/categories'
+import { addressOf, detailTable, scheduleETable } from '../rentals/report'
 
 export type PackageOptions = {
   entities: LegalEntity[]; types: EntityType[]; period: Period; formats: ('pdf' | 'xlsx' | 'csv')[]
   includeEin: boolean; includeDocuments: boolean
+  /** Personally owned rental properties, reported on Schedule E (Patrick 2026-12-13). */
+  rentals?: RentalProperty[]
   onProgress: (message: string) => void
 }
 
@@ -123,9 +128,71 @@ export async function buildCpaPackage(o: PackageOptions): Promise<{ bytes: Uint8
     }
   }
 
+  for (const r of o.rentals ?? []) await addRental(r, o, files, warnings, readme)
+
   if (warnings.length) readme.push('Notes:', ...warnings.map((w) => `  - ${w}`), '')
   files['README.txt'] = strToU8(readme.join('\r\n'))
   o.onProgress('Compressing…')
-  const fileName = `cpa_package_${o.entities.length === 1 ? fileSafe(o.entities[0].legal_name) + '_' : ''}${p.from}_to_${p.to}.zip`
+  const only = o.entities.length === 1 && !(o.rentals ?? []).length ? fileSafe(o.entities[0].legal_name) + '_'
+    : !o.entities.length && (o.rentals ?? []).length === 1 ? `rental_${fileSafe(o.rentals![0].name)}_` : ''
+  const fileName = `cpa_package_${only}${p.from}_to_${p.to}.zip`
   return { bytes: zipSync(files, { level: 6 }), fileName, warnings }
+}
+
+const yearsIn = (p: Period) => {
+  const out: number[] = []
+  for (let y = Number(p.from.slice(0, 4)); y <= Number(p.to.slice(0, 4)); y++) out.push(y)
+  return out
+}
+
+/** A rental property's folder: Schedule E summary per year, full detail, property facts and receipts. */
+async function addRental(r: RentalProperty, o: PackageOptions, files: Record<string, Uint8Array>, warnings: string[], readme: string[]) {
+  const p = o.period
+  const folder = `rental_${fileSafe(r.name)}`
+  o.onProgress(`Reading ${r.name}…`)
+  const rows = await fetchRentalEntries(r.id, p.from, p.to)
+  const years = yearsIn(p)
+  const tables: ReportTable[] = years.flatMap((y) => {
+    const inYear = rows.filter((x) => x.entry_date.startsWith(String(y)))
+    return [scheduleETable(r, y, inYear), detailTable(r, y, inYear)].map((t) => ({ ...t, title: years.length > 1 ? `${t.title} ${y}` : t.title }))
+  })
+  if (r.purchase_price_minor == null || r.land_value_minor == null) warnings.push(`${r.name}: purchase price or land value missing, so depreciation is not estimated.`)
+  const missing = rows.filter((x) => !x.receipt_path && !receiptOptional(x.category)).length
+  if (missing) warnings.push(`${r.name}: ${missing} expense${missing === 1 ? '' : 's'} without a receipt.`)
+
+  const cents = (v: number | null) => (v == null ? 'not recorded' : `$${(v / 100).toFixed(2)}`)
+  files[`${folder}/property.txt`] = strToU8([
+    `Rental property: ${r.name}`, `Address: ${addressOf(r)}`,
+    r.ownership === 'llc' ? 'Owner: held by an LLC' : 'Owner: held personally (Schedule E)',
+    `Purchased: ${r.purchase_date ?? 'not recorded'}`, `First rented out: ${r.placed_in_service_date ?? 'not recorded'}`,
+    `Purchase price: ${cents(r.purchase_price_minor)}`, `Closing costs added to basis: ${cents(r.closing_costs_minor)}`,
+    `Land value: ${cents(r.land_value_minor)}`,
+    `Rent: ${cents(r.monthly_rent_minor)} a month; lease ${r.lease_start ?? '?'} to ${r.lease_end ?? '?'}`,
+    `Managed by: ${r.managed_by || 'owner (self-managed)'}`,
+    r.debt_status === 'none' ? 'Mortgage: none' : `Mortgage: ${r.mortgage_lender ?? 'lender not recorded'}${r.mortgage_account_mask ? ` ending ${r.mortgage_account_mask}` : ''}`
+      + `${r.mortgage_rate_bps != null ? `, ${(r.mortgage_rate_bps / 100).toFixed(2)}%` : ''}${r.mortgage_escrow ? ', taxes and insurance through escrow' : ''}`,
+  ].join('\r\n') + '\r\n')
+  if (o.formats.includes('pdf')) {
+    const { toPdf } = await import('../../lib/pdf')
+    files[`${folder}/schedule_e_summary.pdf`] = await toPdf(tables.filter((t) => t.title.startsWith('Schedule E')), `${r.name} · ${p.from} to ${p.to}`)
+  }
+  if (o.formats.includes('xlsx')) files[`${folder}/workbook.xlsx`] = toXlsx(tables.map((t) => ({ sheet: t.title, table: t })))
+  if (o.formats.includes('csv')) for (const t of tables) files[`${folder}/csv/${fileSafe(t.title)}.csv`] = strToU8('﻿' + toCsv(t))
+  if (o.includeDocuments) {
+    const withReceipts = rows.filter((x) => x.receipt_path)
+    const done = new Set<string>()
+    for (const [i, x] of withReceipts.entries()) {
+      if (done.has(x.receipt_path!)) continue
+      done.add(x.receipt_path!)
+      o.onProgress(`Adding receipts for ${r.name} (${i + 1} of ${withReceipts.length})…`)
+      const bytes = await downloadReceipt(x.receipt_path!)
+      if (!bytes) { warnings.push(`${r.name}: could not add receipt "${x.receipt_name}".`); continue }
+      const name = x.receipt_name ?? 'receipt'
+      const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')) : ''
+      files[`${folder}/receipts/${x.entry_date}_${fileSafe(name.replace(/\.[^.]+$/, ''))}_${x.id.slice(0, 6)}${ext}`] = bytes
+    }
+  }
+  if (!readme.includes('Rental property folders (rental_...):')) readme.push('Rental property folders (rental_...):',
+    '  Owned personally and reported on Schedule E, not part of any business. property.txt has purchase and mortgage facts;',
+    '  schedule_e_summary has totals by Schedule E line; the workbook adds every entry. Depreciation is an estimate.', '')
 }
