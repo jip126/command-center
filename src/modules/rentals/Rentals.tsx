@@ -250,7 +250,8 @@ function Bills({ p }: { p: RentalProperty }) {
   const [edit, setEdit] = useState<Partial<RentalBill> | null>(null)
   const [pay, setPay] = useState<{ bill: RentalBill; period: string } | null>(null)
   const [entry, setEntry] = useState<RentalEntry | null>(null)
-  const months = recentMonths(6).reverse()
+  // January of this year through this month, so the whole tax year is in view (Patrick 2026-12-14).
+  const months = recentMonths(new Date().getMonth() + 1).reverse()
   const list = (bills.data ?? []).filter((b) => b.active)
   const ended = (bills.data ?? []).filter((b) => !b.active)
   const paid = (b: RentalBill, k: string) => (entries.data ?? []).filter((e) => e.bill_id === b.id && monthOf(e) === k)
