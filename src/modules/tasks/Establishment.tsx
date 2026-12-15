@@ -5,13 +5,11 @@ import { Badge, Card } from '../../ui/kit'
 import type { LegalEntity } from '../entities/types'
 import { categoryLabels, progress, useTasks, useTemplates, type Task } from './api'
 import { ProgressBar } from './Tasks'
+import { order } from './nextSteps'
 
 import { isPreLaunch } from '../entities/types'
 
 const open = (t: Task) => t.is_readiness && t.status !== 'done' && t.status !== 'not_applicable'
-const order = (a: Task, b: Task) =>
-  Number(b.status === 'blocked') - Number(a.status === 'blocked') ||
-  Number(b.status === 'in_progress') - Number(a.status === 'in_progress') || a.sort_order - b.sort_order
 
 function useOutstanding(entity: LegalEntity, all: Task[]) {
   const templates = useTemplates()
