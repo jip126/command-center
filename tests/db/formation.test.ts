@@ -150,6 +150,23 @@ test('an expense logged across several businesses moves whole to one of them; a 
   })
 })
 
+test('moving an expense whose lines carry receipts filed under the other business works', async () => {
+  await as(db, owner, async (q) => {
+    const txn = await legacySplit(q, '2026-09-11', [[alpha, '7220', 600], [beta, '7220', 400]])
+    const docA = (await q(`select create_document($1, 'Receipt: a', 'receipt', false, null, null, null) as id`, [alpha])).rows[0].id
+    const docB = (await q(`select create_document($1, 'Receipt: b', 'receipt', false, null, null, null) as id`, [beta])).rows[0].id
+    // Each line points at the other business's copy (older edits copied receipts across lines).
+    await q('reset role')
+    await q(`update expense_details set receipt_document_id = case when entity_id = $2 then $4::uuid else $3::uuid end
+              where source_transaction_id = $1`, [txn, alpha, docA, docB])
+    await q('set local role authenticated')
+    expect((await q(`select realign_expenses() as r`)).rows[0].r).toEqual({ fixed: 1, needs_review: 0 })
+    const now = (await q(`select entity_id, receipt_document_id from expense_details where source_transaction_id = $1 and status = 'posted'`, [txn])).rows
+    expect(now).toHaveLength(1)
+    expect(now[0].receipt_document_id).not.toBeNull()
+  })
+})
+
 test('a cost from before any business existed goes to the first business formed', async () => {
   await as(db, owner, async (q) => {
     // Alpha (formed Jan 15, 2026) is the first business; nothing existed in 2025.
