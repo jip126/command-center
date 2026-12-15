@@ -12,7 +12,7 @@ type Props = {
 type State = { error: Error | null; copied: boolean }
 
 /** The error text to show and copy: message, then the first lines of the stack. */
-export function errorDetails(error: unknown, componentStack?: string | null) {
+function errorDetails(error: unknown, componentStack?: string | null) {
   const e = error instanceof Error ? error : new Error(typeof error === 'string' ? error : JSON.stringify(error))
   const stack = (e.stack ?? '').split('\n').slice(0, 6).join('\n')
   const parts = [`${e.name}: ${e.message}`, stack, componentStack ? `Component:${componentStack.split('\n').slice(0, 6).join('\n')}` : '']
