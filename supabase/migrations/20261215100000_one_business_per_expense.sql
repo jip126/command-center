@@ -165,9 +165,9 @@ begin
    where source_transaction_id = old.source_transaction_id and status = 'posted' order by line_no limit 1;
   -- The attached bill, per business, to carry over.
   -- (keyed by the business the document is filed under, which attach_receipt requires)
-  select coalesce(jsonb_object_agg(doc.entity_id::text, d.receipt_document_id), '{}'::jsonb) into docs
-    from public.expense_details d join public.documents doc on doc.id = d.receipt_document_id
-   where d.source_transaction_id = old.source_transaction_id and d.status = 'posted';
+  select coalesce(jsonb_object_agg(doc.entity_id::text, x.receipt_document_id), '{}'::jsonb) into docs
+    from public.expense_details x join public.documents doc on doc.id = x.receipt_document_id
+   where x.source_transaction_id = old.source_transaction_id and x.status = 'posted';
   -- Editing is not a new payment, so the next due date stays where it was.
   select next_due_date into due from public.shared_bills where id = old.bill_id;
 
