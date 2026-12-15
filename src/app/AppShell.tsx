@@ -67,12 +67,12 @@ export function AppShell() {
             ))}
             <Link to="/businesses?new=1" className="block rounded-lg px-3 py-1.5 text-sm text-accent hover:bg-stone-100">+ Add business</Link>
           </div>
-          <NavLink to="/expenses" className={linkClass} title="Every logged expense, by business and shared">Expenses</NavLink>
-          <NavLink to="/pattin-holdings" className={linkClass} title="Shared costs and business card purchases to assign">
+          <NavLink to="/expenses" className={linkClass} title="Every logged expense, by business">Expenses</NavLink>
+          <NavLink to="/pattin-holdings" className={linkClass} title="Business card purchases to assign">
             <span className="flex items-center justify-between gap-2">Pattin Holdings
               {toAssign > 0 && <Badge tone="attention">{toAssign}</Badge>}</span>
           </NavLink>
-          <NavLink to="/codb" className={linkClass} title="Cost of doing business: shared monthly bills">CODB</NavLink>
+          <NavLink to="/codb" className={linkClass} title="Cost of doing business: monthly bills">CODB</NavLink>
           {/* Personal rental property: kept apart from the businesses (Patrick 2026-12-13). */}
           <div className="mt-4 border-t border-line pt-4">
             <NavLink to="/rentals" className={linkClass} title="Personally owned rental property, reported on Schedule E">

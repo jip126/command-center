@@ -35,11 +35,9 @@ describe('expense view', () => {
     expect(filterExpenses(all, { ...v, showVoided: true }, '2026-12-12')).toHaveLength(4)
   })
 
-  test('scope, business, category, date and search filters', () => {
+  test('business, category, date and search filters', () => {
     const v = { ...defaultView, range: 'all' as const }
-    expect(filterExpenses(all, { ...v, scope: 'shared' }, '2026-12-12').map((e) => e.vendor)).toEqual(['Landlord'])
-    expect(filterExpenses(all, { ...v, scope: 'single' }, '2026-12-12').map((e) => e.vendor)).toEqual(['Staples'])
-    // A shared expense stays while any of its businesses is shown.
+    // An older expense with lines in two businesses stays while any of its businesses is shown.
     expect(filterExpenses(all, { ...v, hiddenBusinesses: ['a'] }, '2026-12-12').map((e) => e.vendor)).toEqual(['Landlord'])
     expect(filterExpenses(all, { ...v, category: '6100' }, '2026-12-12')).toHaveLength(1)
     expect(filterExpenses(all, { ...defaultView }, '2026-12-12').map((e) => e.vendor)).toEqual(['Landlord'])
@@ -53,8 +51,8 @@ describe('expense view', () => {
   })
 
   test('saved settings fill in new options', () => {
-    const v = parseView(JSON.stringify({ scope: 'shared', columns: { receipt: false } }))
-    expect(v.scope).toBe('shared')
+    const v = parseView(JSON.stringify({ kind: 'codb', columns: { receipt: false } }))
+    expect(v.kind).toBe('codb')
     expect(v.columns).toEqual({ ...defaultView.columns, receipt: false })
     expect(parseView('not json')).toEqual(defaultView)
   })

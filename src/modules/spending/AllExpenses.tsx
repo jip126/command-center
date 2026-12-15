@@ -32,7 +32,7 @@ function useSavedView() {
   return [v, (p: Partial<ExpenseViewSettings>) => setV((x) => ({ ...x, ...p })), () => setV(defaultView)] as const
 }
 
-/** Every logged expense: what belongs to one business, and what is shared across them. */
+/** Every logged expense, by business. Each expense belongs to one business (Patrick 2026-12-15). */
 export function AllExpenses() {
   const lines = useExpenses()
   const codb = useCodbTransactions()
@@ -52,8 +52,6 @@ export function AllExpenses() {
   // Totals count only the parts that belong to the businesses shown.
   const visiblePart = (e: LoggedExpense) => e.lines.filter((l) => !hidden.has(l.entity_id)).reduce((s, l) => s + BigInt(l.amount_minor), 0n)
   const total = (list: LoggedExpense[]) => list.reduce((s, e) => s + visiblePart(e), 0n)
-  const single = shown.filter((e) => !e.shared)
-  const shared = shown.filter((e) => e.shared)
   const codbList = shown.filter((e) => e.kind === 'codb')
   const oneOff = shown.filter((e) => e.kind === 'one_off')
   const voidedCount = filterExpenses(all, { ...v, showVoided: true }, today(), search).filter((e) => e.voided).length
@@ -64,28 +62,26 @@ export function AllExpenses() {
   const period = v.range === 'all' ? 'all time' : v.range === 'custom' ? [from && formatDate(from), to && formatDate(to)].filter(Boolean).join(' to ') || 'all time'
     : ranges.find((r) => r[0] === v.range)?.[1].toLowerCase()
 
-  const sectionKeys = [...(v.scope !== 'single' ? ['shared'] : []), ...(v.scope !== 'shared' ? businesses.map((b) => b.id) : [])]
+  const sectionKeys = businesses.map((b) => b.id)
   const allOpen = sectionKeys.length > 0 && sectionKeys.every((k) => open.has(k))
   const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   return (
     <div className="mx-auto max-w-6xl">
       <div className="pr-20"><PageHeader title="Expenses"
-        subtitle="Everything logged, by business, plus the costs shared across businesses. Choose what shows below; your choices are remembered."
+        subtitle="Everything logged, by business. Choose what shows below; your choices are remembered."
         actions={<Button onClick={() => setAdding(true)}>Add expense</Button>} /></div>
       <EarlyExpenses onEdit={setEditing} />
 
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <Stat label={`Total, ${period}`} value={formatMoney(total(shown))}
-          hint={`${formatMoney(total(single))} one business · ${formatMoney(total(shared))} shared`} />
+          hint={count(shown.length)} />
         <Stat label="Recurring CODB" value={formatMoney(total(codbList))} hint={`${count(codbList.length)} · rent, phone, internet and other bills`} />
         <Stat label="One-off" value={formatMoney(total(oneOff))} hint={count(oneOff.length)} />
       </div>
 
       <div className="mb-4 rounded-2xl border border-line bg-card p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <Segmented label="Show" value={v.scope} onChange={(scope) => set({ scope })}
-            options={[['all', 'All'], ['single', 'One business'], ['shared', 'Shared']]} />
           <Segmented label="Type" value={v.kind} onChange={(kind) => set({ kind })}
             options={[['all', 'All'], ['codb', 'Recurring CODB'], ['one_off', 'One-off']]} />
           <Labeled label="Dates">
@@ -130,30 +126,15 @@ export function AllExpenses() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {v.scope !== 'single' && (
-            <Section title="Shared across businesses" open={open.has('shared')} onToggle={() => toggle('shared')}
-              summary={`${count(shared.length)} · ${formatMoney(total(shared))}`}
-              note={<>Split across businesses, including shared card purchases under <Link className="text-accent" to="/pattin-holdings">Pattin Holdings</Link> and
-                monthly bills under <Link className="text-accent" to="/codb">CODB</Link>.</>}>
-              <ExpenseTable list={shared} v={v} name={name} hidden={hidden} onEdit={setEditing} empty="No shared expenses in this period." />
-            </Section>
-          )}
-          {v.scope !== 'shared' && businesses.map((b) => {
-            const own = single.filter((e) => e.entityIds[0] === b.id)
-            const shares = shared.filter((e) => e.entityIds.includes(b.id))
-            const shareTotal = shares.reduce((s, e) => s + shareOf(e, b.id), 0n)
-            const list = v.includeShares ? [...own, ...shares].sort((x, y) => y.date.localeCompare(x.date)) : own
+          {businesses.map((b) => {
+            const list = shown.filter((e) => e.entityIds.includes(b.id))
             return (
               <Section key={b.id} title={b.legal_name} open={open.has(b.id)} onToggle={() => toggle(b.id)}
-                summary={`${count(own.length)} · ${formatMoney(total(own))}`}
-                extra={shareTotal > 0n ? `+ ${formatMoney(shareTotal)} share of shared` : undefined}
+                summary={`${count(list.length)} · ${formatMoney(list.reduce((s, e) => s + shareOf(e, b.id), 0n))}`}
                 note={<Link className="text-accent" to={`/b/${b.id}/cash-flow`}>Open {b.legal_name}'s Cash Flow</Link>}>
                 <ExpenseTable list={list} v={{ ...v, columns: { ...v.columns, businesses: false } }}
                   name={name} hidden={hidden} forEntity={b.id} onEdit={setEditing}
-                  empty={shares.length && !v.includeShares ? 'Only shared expenses in this period. Turn on "List each business\'s share" in Customize view to see them here.' : 'Nothing logged for this business in this period.'} />
-                {v.includeShares && shares.length > 0 && (
-                  <p className="mt-3 text-sm text-muted">Shared rows show this business's share. Total with shares: {formatMoney(total(own) + shareTotal)}.</p>
-                )}
+                  empty="Nothing logged for this business in this period." />
               </Section>
             )
           })}
@@ -200,9 +181,6 @@ function Customize({ v, set, reset }: { v: ExpenseViewSettings; set: (p: Partial
       <fieldset>
         <legend className="mb-2 font-medium">Options</legend>
         <div className="space-y-1.5">
-          <Check checked={v.includeShares} onChange={() => set({ includeShares: !v.includeShares })}>
-            List each business's share of shared expenses in its section
-          </Check>
           <Check checked={v.groupByKind} onChange={() => set({ groupByKind: !v.groupByKind })}>
             Split each list into Recurring CODB and One-off
           </Check>

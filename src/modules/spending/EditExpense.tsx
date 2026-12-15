@@ -4,9 +4,9 @@ import { Button, Dialog, DialogFooter, ErrorNote, Field, Input, TextArea, Select
 import { useEntities } from '../entities/api'
 import { latestPath, MAX_BYTES, openFile, saveReceipt } from '../documents/api'
 import { useEditExpense, useExpenseDetail, useFinancialAccounts, useLedgerAccounts, useReshareExpense } from './api'
-import { ExpenseFields, SHARED, type ExpenseFieldValues } from './ExpenseFields'
+import { ExpenseFields, type ExpenseFieldValues } from './ExpenseFields'
 import { BusinessPicker } from './BusinessPicker'
-import { carryCategory, entityValue, pickProblem, pickShares, type BusinessPick } from './businessPick'
+import { carryCategory, pickProblem } from './businessPick'
 import { notYetFormed } from '../entities/types'
 
 /**
@@ -29,23 +29,10 @@ function EditForm({ d, onClose }: { d: NonNullable<ReturnType<typeof useExpenseD
   const reshare = useReshareExpense()
   const ledger = useLedgerAccounts()
   const t0 = d.source_transactions
-  const codeOf = (id: string) => ledger.data?.find((a) => a.id === id)?.code ?? ''
   const [f, setF] = useState({ date: t0.transaction_date, amount: toDecimal(BigInt(Math.abs(t0.amount_minor))), account: t0.financial_account_id, description: t0.description, notes: d.notes ?? '' })
-  const [v, setV] = useState<ExpenseFieldValues>({ entity: d.split ? SHARED : d.entity_id, expenseAccount: d.split ? '' : d.expense_account_id,
+  // A split (several categories of one business) is edited as one line in the first line's category.
+  const [v, setV] = useState<ExpenseFieldValues>({ entity: d.entity_id, expenseAccount: d.split ? d.lines[0].expense_account_id : d.expense_account_id,
     product: d.split ? '' : d.product_id ?? '', vendor: d.vendor ?? '', ownerTreatment: d.owner_treatment ?? '' })
-  // Who shares it: a split loads its current lines (per business) as typed amounts.
-  const [pick, setPickState] = useState<BusinessPick>(() => {
-    if (!d.split) return { ids: [d.entity_id], custom: null }
-    const per = new Map<string, bigint>()
-    for (const l of d.lines) per.set(l.entity_id, (per.get(l.entity_id) ?? 0n) + BigInt(l.amount_minor ?? 0))
-    const ids = [...per.keys()]
-    return ids.length > 1 ? { ids, custom: Object.fromEntries([...per].map(([id, c]) => [id, toDecimal(c)])) } : { ids, custom: null }
-  })
-  // A split's category is filled in once the categories load.
-  if (d.split && !v.expenseAccount && ledger.data) {
-    const code = codeOf(d.lines[0].expense_account_id)
-    if (code) setV({ ...v, expenseAccount: code })
-  }
   const [receipt, setReceipt] = useState<File | null>(null)
   const [problem, setProblem] = useState('')
   const [receiptError, setReceiptError] = useState<unknown>(null)
@@ -53,18 +40,12 @@ function EditForm({ d, onClose }: { d: NonNullable<ReturnType<typeof useExpenseD
   const t = d.source_transactions
   const fromBank = t.source !== 'manual'
   const locked = fromBank
-  const shared = v.entity === SHARED
-  const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
   const choices = (entities.data ?? []).filter((e) => (e.stage !== 'closed' && e.stage !== 'closing'
-    && (!ledger.data || ledger.data.some((a) => a.entity_id === e.id && a.account_type === 'expense'))) || pick.ids.includes(e.id))
+    && (!ledger.data || ledger.data.some((a) => a.entity_id === e.id && a.account_type === 'expense'))) || e.id === v.entity)
   const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
   const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date, entities.data) : null }
-  const shareProblem = entities.data && !d.onTrip ? pickProblem(pick, total, reason, (id) => name(id)) : ''
-  const setPick = (p: BusinessPick) => {
-    const next = entityValue(p)
-    setV({ ...v, entity: next, product: '', expenseAccount: carryCategory(v.entity, next, v.expenseAccount, ledger.data ?? []) })
-    setPickState(p)
-  }
+  const pickError = entities.data && !d.onTrip ? pickProblem(v.entity, reason, (id) => name(id)) : ''
+  const setPick = (id: string) => setV({ ...v, entity: id, product: '', expenseAccount: carryCategory(id, v.expenseAccount, ledger.data ?? []) })
   const payer = accounts.data?.find((a) => a.id === f.account)
   const options = (accounts.data ?? []).filter((a) => a.is_active || a.id === f.account)
     .map((a) => [a.id, `${a.nickname}${a.mask ? ` ··${a.mask}` : ''} (${a.ownership === 'personal' ? 'personal' : name(a.entity_id)})`] as const)
@@ -77,22 +58,16 @@ function EditForm({ d, onClose }: { d: NonNullable<ReturnType<typeof useExpenseD
       try { cents = parseMoney(f.amount); if (cents <= 0n) throw new Error() } catch { return setProblem('Enter the amount spent, like 19.99') }
     }
     if (receipt && receipt.size > MAX_BYTES) return setProblem('The receipt is over 50 MB.')
-    if (shareProblem) return setProblem(shareProblem)
+    if (pickError) return setProblem(pickError)
     let newIds: { entity: string; id: string }[]
-    if (shared || d.split) {
-      const targets = shared ? pickShares(pick, total) : [{ id: v.entity, cents: total ?? 0n }]
-      const missing = targets.find((r) => shared && !ledger.data?.some((a) => a.entity_id === r.id && a.code === v.expenseAccount))
-      if (missing) return setProblem(`${name(missing.id)} has no category with code ${v.expenseAccount}.`)
-      const lines = targets.map((r) => ({
-        entity: r.id, amount_minor: r.cents.toString(), product: shared ? null : v.product || null,
-        expense_account: shared ? ledger.data!.find((a) => a.entity_id === r.id && a.code === v.expenseAccount)!.id : v.expenseAccount,
-      }))
+    if (d.split) {
+      const lines = [{ entity: v.entity, amount_minor: (cents ?? BigInt(Math.abs(t.amount_minor))).toString(), product: v.product || null, expense_account: v.expenseAccount }]
       const ids = await reshare.mutateAsync({
         detail: d.id, lines, vendor: v.vendor.trim() || null, ownerTreatment: payer?.ownership === 'personal' ? (v.ownerTreatment || null) : null,
         notes: f.notes.trim() || null, date: locked ? null : f.date, amountMinor: cents, account: locked ? null : f.account,
         description: locked ? null : f.description.trim() || null,
       })
-      newIds = ids.map((id, i) => ({ id, entity: lines[i].entity }))
+      newIds = ids.map((id) => ({ id, entity: v.entity }))
     } else {
     const newId = await edit.mutateAsync({
       detail: d.id, entity: v.entity, expenseAccount: v.expenseAccount, product: v.product || null, vendor: v.vendor.trim() || null,
@@ -136,7 +111,7 @@ function EditForm({ d, onClose }: { d: NonNullable<ReturnType<typeof useExpenseD
         {d.onTrip
           ? <ExpenseFields v={v} payerIsPersonal={payer?.ownership === 'personal'} date={f.date} set={(p) => setV({ ...v, ...p })} />
           : <>
-              <BusinessPicker date={f.date} total={total} value={pick} onChange={setPick} choices={choices} problem={shareProblem} />
+              <BusinessPicker date={f.date} value={v.entity} onChange={setPick} choices={choices} problem={pickError} />
               <ExpenseFields hideEntity v={v} payerIsPersonal={payer?.ownership === 'personal'} set={(p) => setV({ ...v, ...p })} />
             </>}
         {!locked && <Field label="Description"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>}

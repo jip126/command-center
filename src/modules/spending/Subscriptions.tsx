@@ -5,7 +5,6 @@ import { daysFromToday, formatDate } from '../../lib/dates'
 import { formatMoney, parseMoney, sum } from '../../lib/money'
 import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
-import { AllocationDialog } from './AllocationDialog'
 import { Subscribers } from './Subscribers'
 import { BusinessSharedBills } from './SharedBills'
 import { useFinancialAccounts, useLedgerAccounts, useProducts, useSaveSubscription, useSubscriptions, type Subscription } from './api'
@@ -49,7 +48,6 @@ function PaidSubscriptions() {
   const entities = useEntities()
   const accounts = useFinancialAccounts()
   const [editing, setEditing] = useState<Partial<Subscription> | null>(null)
-  const [splitting, setSplitting] = useState<Subscription | null>(null)
   const list = subs.data ?? []
   const live = list.filter((s) => s.status === 'active' || s.status === 'trial')
   const ename = (id: string) => entities.data?.find((e) => e.id === id)?.legal_name ?? ''
@@ -76,7 +74,6 @@ function PaidSubscriptions() {
               <Td className="text-muted">{accounts.data?.find((a) => a.id === s.paying_financial_account_id)?.nickname ?? '—'}</Td>
               <Td><Badge tone={tone[s.status as keyof typeof tone] ?? 'neutral'}>{statuses.find(([k]) => k === s.status)?.[1]}</Badge></Td>
               <Td className="whitespace-nowrap text-right">
-                <Button variant="quiet" onClick={() => setSplitting(s)}>Split</Button>
                 <Button variant="quiet" onClick={() => setEditing(s)}>Edit</Button>
               </Td>
             </tr>
@@ -85,7 +82,6 @@ function PaidSubscriptions() {
       </Card>
       {editing && <SubscriptionForm initial={editing} onClose={() => setEditing(null)} />}
       {businessId && <BusinessSharedBills entityId={businessId} />}
-      {splitting && <AllocationDialog subscription={splitting.id} total={BigInt(splitting.amount_minor)} onClose={() => setSplitting(null)} />}
     </div>
   )
 }
