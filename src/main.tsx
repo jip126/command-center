@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './index.css'
 import { AppShell } from './app/AppShell'
+import { ErrorBoundary } from './app/ErrorBoundary'
 import { acrossNav, businessNav } from './app/nav'
 import { AuthProvider } from './auth/AuthProvider'
 import { Gate } from './auth/Gate'
@@ -43,6 +44,7 @@ const portfolioScreens: Record<string, React.ReactNode> = {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <ErrorBoundary page where="the app">
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <Gate>
@@ -85,5 +87,6 @@ createRoot(document.getElementById('root')!).render(
         </Gate>
       </AuthProvider>
     </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

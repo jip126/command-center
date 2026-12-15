@@ -47,11 +47,12 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
       amount: '', date: '', vendor: '', category: '', items: [], lines: null, note: file.size > MAX_BYTES ? 'Over 50 MB, the storage limit per file.' : '',
     }))
     setDrafts((ds) => [...ds, ...added])
-    const { extractReceiptText } = await import('./ocr')
+    const ocr = await import('./ocr').catch(() => null)
     // One at a time: the reader is heavy, and this keeps the page responsive.
     for (const d of added.filter((x) => x.state === 'reading')) {
       try {
-        const g = parseReceipt(await extractReceiptText(d.file, () => {}, (p) => update(d.key, { progress: p })))
+        if (!ocr) throw new Error('The receipt reader did not load.')
+        const g = parseReceipt(await ocr.extractReceiptText(d.file, () => {}, (p) => update(d.key, { progress: p })))
         update(d.key, { state: 'ready', amount: g.total ?? '', date: g.date ?? today(), vendor: g.vendor, items: g.items,
           note: g.total ? '' : 'Total not found. Enter it from the receipt.' })
       } catch {

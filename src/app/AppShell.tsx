@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useEntities } from '../modules/entities/api'
 import { NotificationBell } from '../modules/notifications/Bell'
@@ -8,6 +8,7 @@ import { useCardPurchases } from '../modules/spending/api'
 import { useRentalProperties } from '../modules/rentals/api'
 import { Badge, Button } from '../ui/kit'
 import { stageLabel } from '../modules/entities/types'
+import { ErrorBoundary } from './ErrorBoundary'
 import { GearMenu } from './GearMenu'
 import { UpdateBanner } from './UpdateBanner'
 import { acrossNav, businessNav, portfolioNav } from './nav'
@@ -23,6 +24,9 @@ export function AppShell() {
   const entities = useEntities()
   const current = entities.data?.find((e) => e.id === businessId)
   const [quick, setQuick] = useState(false)
+  // A crash on one screen shows an error card there (sidebar still works) and clears on moving to another screen.
+  const { pathname } = useLocation()
+  const screen = <ErrorBoundary key={pathname}><Outlet /></ErrorBoundary>
   const cardPurchases = useCardPurchases()
   const rentals = useRentalProperties()
   const toAssign = (cardPurchases.data ?? []).filter((p) => p.review_status === 'unreviewed').length
@@ -105,11 +109,15 @@ export function AppShell() {
                 </NavLink>
               ))}
             </nav>
-            <Outlet />
+            {screen}
           </div>
-        ) : <Outlet />}
+        ) : screen}
       </main>
-      {quick && <QuickExpense defaultEntity={businessId} onClose={() => setQuick(false)} />}
+      {quick && (
+        <ErrorBoundary where="the expense form" onClose={() => setQuick(false)}>
+          <QuickExpense defaultEntity={businessId} onClose={() => setQuick(false)} />
+        </ErrorBoundary>
+      )}
     </div>
   )
 }
