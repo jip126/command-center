@@ -207,11 +207,12 @@ export function TripBuilder({ defaultEntity, trip, store, onDone, onCancel }: {
   /** Reads several receipts and adds a cost for each, in the right section with its fields filled. */
   async function scanReceipts(files: File[]) {
     const added: CostDraft[] = []
-    const { extractReceiptText } = await import('./ocr')
+    // If the reader can't load, the receipts are still added, just not filled in.
+    const ocr = await import('./ocr').catch(() => null)
     for (const [i, file] of files.entries()) {
       setScanning(`Reading receipt ${i + 1} of ${files.length}…`)
       let read: TripReceiptRead | null = null
-      if (file.size <= MAX_BYTES) { try { read = readTripReceipt(await extractReceiptText(file, () => {}, () => {})) } catch { read = null } }
+      if (ocr && file.size <= MAX_BYTES) { try { read = readTripReceipt(await ocr.extractReceiptText(file, () => {}, () => {})) } catch { read = null } }
       const kind = read?.kind ?? 'other'
       const fresh = newCost(kind, f.start, f.end, payWith)
       // What kind of ground cost it is comes from the receipt (gas, rental car, parking...).

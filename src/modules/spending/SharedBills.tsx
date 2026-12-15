@@ -619,10 +619,11 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
     const picked = [...(files ?? [])].filter((f) => f.size <= MAX_BYTES)
     const fresh = picked.map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, status: 'reading' as const, month: '', amount: '', date: today() }))
     setRows((rs) => [...rs, ...fresh])
-    const { extractReceiptText } = await import('./ocr')
+    const ocr = await import('./ocr').catch(() => null)
     for (const r of fresh) {
       try {
-        const text = await extractReceiptText(r.file, () => {}, () => {})
+        if (!ocr) throw new Error('The receipt reader did not load.')
+        const text = await ocr.extractReceiptText(r.file, () => {}, () => {})
         const g = parseBill(text)
         const elsewhere = billBelongsElsewhere(text, bill, allBills.data ?? []) ?? undefined
         patch(r.key, { status: 'ready', month: g.month ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today(),
