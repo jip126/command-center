@@ -59,11 +59,12 @@ export function QuickExpense({ onClose, defaultEntity, initialMode = 'expense' }
   const shared = v.entity === SHARED
   const total = (() => { try { const c = parseMoney(f.amount); return c > 0n ? c : null } catch { return null } })()
   const reason = (id: string) => { const e = entities.data?.find((x) => x.id === id); return e ? notYetFormed(e, f.date, entities.data) : null }
+  // Defined before shareProblem: pickProblem calls it right away when a business can't take the date.
+  const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
   const shareProblem = entities.data ? pickProblem(pick, total, reason, (id) => name(id)) : ''
   const payer = isPersonalChoice(f.account)
     ? { ownership: 'personal' as const, entity_id: null }
     : accounts.data?.find((a) => a.id === f.account)
-  const name = (id: string | null) => entities.data?.find((e) => e.id === id)?.legal_name ?? 'Personal'
 
   async function submit(e: FormEvent) {
     e.preventDefault()
