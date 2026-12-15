@@ -164,9 +164,10 @@ begin
   select entity_id into was from public.expense_details
    where source_transaction_id = old.source_transaction_id and status = 'posted' order by line_no limit 1;
   -- The attached bill, per business, to carry over.
-  select coalesce(jsonb_object_agg(entity_id::text, receipt_document_id), '{}'::jsonb) into docs
-    from public.expense_details
-   where source_transaction_id = old.source_transaction_id and status = 'posted' and receipt_document_id is not null;
+  -- (keyed by the business the document is filed under, which attach_receipt requires)
+  select coalesce(jsonb_object_agg(doc.entity_id::text, d.receipt_document_id), '{}'::jsonb) into docs
+    from public.expense_details d join public.documents doc on doc.id = d.receipt_document_id
+   where d.source_transaction_id = old.source_transaction_id and d.status = 'posted';
   -- Editing is not a new payment, so the next due date stays where it was.
   select next_due_date into due from public.shared_bills where id = old.bill_id;
 
@@ -337,9 +338,11 @@ begin
 
   select string_agg(distinct d.notes, '; ') into notes
     from public.expense_details d where d.source_transaction_id = t.id and d.status = 'posted' and nullif(d.notes, '') is not null;
-  -- Keep the target's own copy of the receipt or bill, if it had one.
-  select d.receipt_document_id into own_receipt from public.expense_details d
-   where d.source_transaction_id = t.id and d.status = 'posted' and d.entity_id = target and d.receipt_document_id is not null
+  -- Keep a copy of the receipt or bill filed under the target business, if any line
+  -- has one (older edits copied receipts across lines, so check the document's owner).
+  select d.receipt_document_id into own_receipt
+    from public.expense_details d join public.documents doc on doc.id = d.receipt_document_id
+   where d.source_transaction_id = t.id and d.status = 'posted' and doc.entity_id = target
    order by d.line_no limit 1;
 
   if pay.id is not null then
