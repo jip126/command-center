@@ -239,33 +239,6 @@ export function useSaveSubscription() {
   })
 }
 
-export type AllocationLine = { entity_id: string; product_id: string | null; amount_minor: string; weight: string | null }
-
-export const useAllocation = (key: { transaction?: string; subscription?: string }) =>
-  useQuery({
-    queryKey: ['allocations', key],
-    enabled: !!(key.transaction || key.subscription),
-    queryFn: async () => {
-      let q = db().from('allocation_sets').select('id, method, total_minor, allocation_lines(entity_id, product_id, amount_minor, weight)')
-      q = key.transaction ? q.eq('source_transaction_id', key.transaction) : q.eq('subscription_id', key.subscription!)
-      const rows = await unwrap<{ id: string; method: string; total_minor: number; allocation_lines: AllocationLine[] }[]>(q)
-      return rows[0] ?? null
-    },
-  })
-
-/** Replaces the allocation for a transaction or subscription (one database transaction). */
-export function useSaveAllocation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (v: { transaction?: string; subscription?: string; method: string; total: bigint; lines: AllocationLine[] }) =>
-      unwrap(db().rpc('save_allocation', {
-        p_transaction: v.transaction ?? null, p_subscription: v.subscription ?? null, p_method: v.method,
-        p_total_minor: v.total.toString(), p_lines: v.lines,
-      })),
-    onSuccess: () => invalidateSpending(qc),
-  })
-}
-
 export type CashFlowItem = {
   entity_id: string; item_date: string; direction: 'in' | 'out'; status: 'counted' | 'unreviewed' | 'possible_duplicate'
   amount_minor: number; label: string; counterparty: string | null; source_transaction_id: string | null; account_name: string | null
@@ -392,7 +365,7 @@ export const useCashFlowMonthly = () =>
   })
 
 // ---------------------------------------------------------------------------
-// Shared business card: purchases routed as shared (Pattin Holdings) or to one business.
+// Business card: each purchase is routed to one business under Pattin Holdings.
 // ---------------------------------------------------------------------------
 export type CardPurchase = {
   id: string; financial_account_id: string; card_entity_id: string; source: string; transaction_date: string
@@ -424,7 +397,7 @@ export function useAddCardPurchase() {
   })
 }
 
-/** Routes a card purchase: target 'shared' (with `entities`, only those businesses) or one business id. */
+/** Routes a card purchase to one business. */
 export const routeCardPurchase = (v: { transaction: string; target: string; code: string; vendor?: string | null; entities?: string[] | null }) =>
   unwrap<string[]>(db().rpc('route_card_purchase', {
     p_transaction: v.transaction, p_target: v.target, p_code: v.code, p_vendor: v.vendor ?? null, p_entities: v.entities ?? null,
@@ -441,16 +414,15 @@ export const useEarlyExpenses = () =>
     queryFn: () => unwrap<EarlyExpense[]>(db().from('expenses_before_formation').select('*').order('transaction_date')),
   })
 
-/** Moves shared costs off businesses that didn't exist yet; returns what was fixed and what still needs a person. */
+/** Moves expenses off businesses that didn't exist yet onto one that did; returns what was fixed and what still needs a person. */
 export function useRealignExpenses() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => unwrap<{ fixed: number; needs_review: number }>(db().rpc('realign_expenses')),
-    onSuccess: () => { for (const k of ['expenses', 'transactions', 'financial_accounts', 'shared_expenses']) void qc.invalidateQueries({ queryKey: [k] }) },
+    onSuccess: () => { for (const k of ['expenses', 'transactions', 'financial_accounts']) void qc.invalidateQueries({ queryKey: [k] }) },
   })
 }
 
-export const markSharedExpense = (details: string[]) => unwrap(db().rpc('mark_shared_expense', { p_details: details }))
 
 export type ExpenseDetail = {
   id: string; entity_id: string; expense_account_id: string; product_id: string | null; vendor: string | null

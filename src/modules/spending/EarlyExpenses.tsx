@@ -6,9 +6,9 @@ import { useEarlyExpenses, useRealignExpenses } from './api'
 /**
  * Expenses credited to a business before it was formed (Patrick 2026-12-12: only
  * businesses that existed on the expense date may take an expense). Shows only when
- * there are some, e.g. after a formation date is entered or corrected. Shared costs
- * can be fixed in one click; a cost that belonged to that business alone needs a
- * person to choose who it goes to.
+ * there are some, e.g. after a formation date is entered or corrected. CODB bills can
+ * be moved in one click to a business that existed; any other cost needs a person to
+ * choose the business it goes to.
  */
 export function EarlyExpenses({ onEdit, entityId }: { onEdit: (detailId: string) => void; entityId?: string }) {
   const early = useEarlyExpenses()
@@ -24,11 +24,11 @@ export function EarlyExpenses({ onEdit, entityId }: { onEdit: (detailId: string)
               {rows.length} expense{rows.length === 1 ? ' is' : 's are'} credited to a business before it was formed
             </p>
             <p className="mt-0.5 text-ink/80">
-              Shared costs can move to the businesses that existed on the date. A cost that belonged to one business needs you to choose where it goes.
+              CODB bills can move to a business that existed on the date. For anything else, choose the business it goes to.
             </p>
           </div>
           <Button variant="secondary" disabled={realign.isPending} onClick={() => realign.mutate()}>
-            {realign.isPending ? 'Fixing…' : 'Fix shared costs'}
+            {realign.isPending ? 'Fixing…' : 'Move CODB bills'}
           </Button>
         </div>
         <ul className="mt-3 divide-y divide-attention/20">
@@ -40,14 +40,14 @@ export function EarlyExpenses({ onEdit, entityId }: { onEdit: (detailId: string)
               <span className="tabular w-24 text-right">{formatMoney(BigInt(r.amount_minor))}</span>
               {r.on_trip
                 ? <span className="w-24 text-right text-xs text-muted">Edit on its trip</span>
-                : <button type="button" className="w-24 text-right text-accent" onClick={() => onEdit(r.expense_detail_id)}>Choose businesses</button>}
+                : <button type="button" className="w-24 text-right text-accent" onClick={() => onEdit(r.expense_detail_id)}>Choose business</button>}
             </li>
           ))}
         </ul>
       </>}
       {realign.data && (
         <p className={rows.length ? 'mt-2 text-muted' : 'text-good'}>
-          {realign.data.fixed === 0 ? 'No shared costs needed moving.' : `Moved ${realign.data.fixed} shared cost${realign.data.fixed === 1 ? '' : 's'} to the businesses that existed then.`}
+          {realign.data.fixed === 0 ? 'Nothing could be moved on its own.' : `Moved ${realign.data.fixed} expense${realign.data.fixed === 1 ? '' : 's'} to a business that existed then.`}
           {realign.data.needs_review > 0 && ` ${realign.data.needs_review} still need${realign.data.needs_review === 1 ? 's' : ''} you to choose.`}
         </p>
       )}

@@ -2,7 +2,8 @@ import type { ExpenseLine } from './api'
 
 /**
  * One logged expense as a person thinks of it: every ledger line that came from the
- * same payment. When those lines land in more than one business, it is shared.
+ * same payment. Every expense belongs to one business (Patrick 2026-12-15); only
+ * entries changed before then can show lines in several businesses.
  */
 export type LoggedExpense = {
   key: string
@@ -65,7 +66,6 @@ export function groupExpenses(lines: ExpenseLine[], codbBills: Map<string, strin
 
 /** What the Expenses page shows; saved in the browser so the choices stick. */
 export type ExpenseViewSettings = {
-  scope: 'all' | 'single' | 'shared'
   /** Recurring CODB, one-off, or both. */
   kind: 'all' | 'codb' | 'one_off'
   /** Split each list into Recurring CODB and One-off groups. */
@@ -78,15 +78,13 @@ export type ExpenseViewSettings = {
   category: string
   paidBy: string
   layout: 'sections' | 'list'
-  /** Also list each business's share of shared expenses inside its own section. */
-  includeShares: boolean
   showVoided: boolean
   columns: { category: boolean; paidBy: boolean; receipt: boolean; businesses: boolean }
 }
 
 export const defaultView: ExpenseViewSettings = {
-  scope: 'all', kind: 'all', groupByKind: true, range: 'this_year', from: '', to: '', hiddenBusinesses: [], category: '', paidBy: '',
-  layout: 'sections', includeShares: false, showVoided: false,
+  kind: 'all', groupByKind: true, range: 'this_year', from: '', to: '', hiddenBusinesses: [], category: '', paidBy: '',
+  layout: 'sections', showVoided: false,
   columns: { category: true, paidBy: true, receipt: true, businesses: true },
 }
 
@@ -122,14 +120,13 @@ export function dateBounds(v: Pick<ExpenseViewSettings, 'range' | 'from' | 'to'>
   }
 }
 
-/** Applies the view's filters. A shared expense stays if any of its businesses is shown. */
+/** Applies the view's filters. An expense stays if any of its businesses is shown. */
 export function filterExpenses(all: LoggedExpense[], v: ExpenseViewSettings, today: string, search = ''): LoggedExpense[] {
   const [from, to] = dateBounds(v, today)
   const hidden = new Set(v.hiddenBusinesses)
   const q = search.trim().toLowerCase()
   return all.filter((e) =>
     (v.showVoided || !e.voided)
-    && (v.scope === 'all' || (v.scope === 'shared') === e.shared)
     && (v.kind === 'all' || v.kind === e.kind)
     && (!from || e.date >= from) && (!to || e.date <= to)
     && e.entityIds.some((id) => !hidden.has(id))

@@ -2,9 +2,6 @@ import { Field, Input, Select } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { notYetFormed } from '../entities/types'
 import { useLedgerAccounts } from './api'
-import { SHARED } from './businessPick'
-
-export { SHARED }
 
 export type ExpenseFieldValues = {
   entity: string; expenseAccount: string; product: string; vendor: string; ownerTreatment: '' | 'contribution' | 'due_to_owner'
@@ -15,26 +12,19 @@ export type ExpenseFieldValues = {
  * With `hideEntity`, the business is picked elsewhere (BusinessPicker). With `date`,
  * only businesses formed by then can be chosen.
  */
-export function ExpenseFields({ v, set, payerIsPersonal, allowShared = false, hideEntity = false, date }: {
-  v: ExpenseFieldValues; set: (patch: Partial<ExpenseFieldValues>) => void; payerIsPersonal: boolean; allowShared?: boolean
+export function ExpenseFields({ v, set, payerIsPersonal, hideEntity = false, date }: {
+  v: ExpenseFieldValues; set: (patch: Partial<ExpenseFieldValues>) => void; payerIsPersonal: boolean
   hideEntity?: boolean; date?: string
 }) {
   const entities = useEntities()
   const accounts = useLedgerAccounts()
-  const shared = v.entity === SHARED
-  // A shared cost is split across businesses and its category is picked by code, so
-  // list every expense category any business has (not just the first business's,
-  // which may have none, e.g. a holding company).
-  const expense = (accounts.data ?? []).filter((a) => a.account_type === 'expense')
-  const categories = shared
-    ? [...new Map(expense.map((a) => [a.code, { ...a, id: a.code }])).values()].sort((a, b) => a.code.localeCompare(b.code))
-    : expense.filter((a) => a.entity_id === v.entity)
+  const categories = (accounts.data ?? []).filter((a) => a.account_type === 'expense' && a.entity_id === v.entity)
 
   return (
     <div className="grid grid-cols-2 gap-4">
       {!hideEntity && <Field label="Whose cost is this?">
         <Select required value={v.entity} onChange={(e) => set({ entity: e.target.value, expenseAccount: '', product: '' })}
-          options={[['', 'Choose a business…'], ...(allowShared ? [[SHARED, 'Shared expense (all businesses)'] as const] : []),
+          options={[['', 'Choose a business…'],
                     ...(entities.data ?? []).filter((x) => !date || x.id === v.entity || !notYetFormed(x, date, entities.data))
                       .map((x) => [x.id, x.legal_name] as const)]} />
       </Field>}

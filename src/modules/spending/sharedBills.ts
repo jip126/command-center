@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { db, unwrap } from '../../lib/supabase'
-import { allocate, type Cents } from '../../lib/money'
+import type { Cents } from '../../lib/money'
 
 export type SharedBill = {
   id: string; name: string; vendor: string | null; category_code: string; typical_amount_minor: number | null
@@ -10,7 +10,9 @@ export type SharedBill = {
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
   source_transaction_id: string; voided_at: string | null; has_bill: boolean; replaced_by: string | null
-  financial_account_id: string | null; owner_treatment: string | null; bill_document_id?: string | null }
+  financial_account_id: string | null; owner_treatment: string | null; bill_document_id?: string | null
+  /** The business the payment went to. */
+  entity_id?: string | null }
 /** Quick picks: each kind of shared bill and the category it posts to in every business. */
 export const billKinds = [
   { code: '7410', label: 'Phone' },
@@ -24,20 +26,6 @@ export const billKinds = [
 ] as const
 
 export const billFrequencies = [['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['annual', 'Yearly'], ['weekly', 'Weekly'], ['other', 'Irregular']] as const
-
-/** Splits an amount by weights to the cent, the same way the database does (largest remainder). */
-export function splitByWeights(total: Cents, weights: number[]): Cents[] {
-  // Weights carry up to 4 decimals; scale to whole numbers for exact integer math.
-  return allocate(total, weights.map((w) => BigInt(Math.round(w * 10000))))
-}
-
-/** Each member's share of an amount, matching pay_shared_bill exactly (ties broken by business id). */
-export function sharesOf(total: Cents, members: { entity_id: string; weight: number }[]): Map<string, Cents> {
-  if (!members.length) return new Map()
-  const ordered = [...members].sort((a, b) => (a.entity_id < b.entity_id ? -1 : 1))
-  const parts = splitByWeights(total, ordered.map((m) => m.weight))
-  return new Map(ordered.map((m, i) => [m.entity_id, parts[i]]))
-}
 
 /** Rough monthly cost of a bill, for summaries. */
 export function monthlyOf(amount: Cents, frequency: string): Cents {
@@ -84,7 +72,7 @@ export const useBillPaymentHistory = (billId: string) =>
       .order('period_month', { ascending: false }).order('paid_on', { ascending: false }).limit(36)),
   })
 
-/** The posted lines (one per business) of a payment, so a copy of the bill can be attached to each. */
+/** The posted line of a payment, so the bill can be attached to it. */
 export async function paymentLines(sourceTransactionId: string) {
   return unwrap<{ id: string; entity_id: string }[]>(db().from('expense_details').select('id, entity_id')
     .eq('source_transaction_id', sourceTransactionId).eq('status', 'posted'))
@@ -99,7 +87,7 @@ export function useSaveSharedBill() {
       const saved = id
         ? await unwrap<{ id: string }>(db().from('shared_bills').update(row).eq('id', id).select('id').single())
         : await unwrap<{ id: string }>(db().from('shared_bills').insert(row).select('id').single())
-      // Replace who shares it: drop the ones taken off, then add or update the rest.
+      // One business per bill (Patrick 2026-12-15): drop any other, then add or update it.
       const keep = members.map((m) => m.entity_id)
       if (id) {
         let del = db().from('shared_bill_members').delete().eq('bill_id', saved.id)
@@ -118,11 +106,12 @@ export function useSaveSharedBill() {
 export function usePaySharedBill() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (p: { bill: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string }) => {
+    mutationFn: async (p: { bill: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string; entity?: string | null }) => {
       const paymentId = await unwrap<string>(db().rpc('pay_shared_bill', {
         p_bill: p.bill, p_date: p.date, p_amount_minor: p.amountMinor.toString(), p_account: p.account, p_owner_treatment: p.ownerTreatment, p_period: p.period,
+        p_entity: p.entity ?? null,
       }))
-      // Each business's posted share, so a receipt can be attached to all of them.
+      // The posted line, so the bill can be attached to it.
       const pay = await unwrap<{ source_transaction_id: string }>(db().from('shared_bill_payments').select('source_transaction_id').eq('id', paymentId).single())
       const lines = await paymentLines(pay.source_transaction_id)
       return { paymentId, lines }
@@ -135,10 +124,10 @@ export function usePaySharedBill() {
 export function useUpdateSharedBillPayment() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (p: { payment: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string }) => {
+    mutationFn: async (p: { payment: string; date: string; amountMinor: Cents; account: string; ownerTreatment: string | null; period: string; entity?: string | null }) => {
       const paymentId = await unwrap<string>(db().rpc('update_shared_bill_payment', {
         p_payment: p.payment, p_date: p.date, p_amount_minor: p.amountMinor.toString(), p_account: p.account,
-        p_owner_treatment: p.ownerTreatment, p_period: p.period,
+        p_owner_treatment: p.ownerTreatment, p_period: p.period, p_entity: p.entity ?? null,
       }))
       const pay = await unwrap<{ source_transaction_id: string }>(db().from('shared_bill_payments').select('source_transaction_id').eq('id', paymentId).single())
       return { paymentId, lines: await paymentLines(pay.source_transaction_id) }

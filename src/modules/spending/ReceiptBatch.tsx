@@ -66,7 +66,7 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
     const total = cents(d.amount)
     if (total == null) return 'Enter the receipt total, like 12.99'
     if (!d.lines) return d.category ? null : 'Choose a category'
-    if (d.lines.some((l) => !l.entity || !l.category)) return 'Choose a business and category for every line'
+    if (d.lines.some((l) => !l.category)) return 'Choose a category for every line'
     if (d.lines.some((l) => cents(l.amount) == null)) return 'Enter an amount for every line'
     const left = total - sum(d.lines.map((l) => cents(l.amount)!))
     return left === 0n ? null : `Lines are ${formatMoney(left < 0n ? -left : left)} ${left > 0n ? 'short of' : 'over'} the total`
@@ -100,15 +100,15 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
     for (const d of ready) {
       update(d.key, { state: 'saving' })
       try {
-        // Each business on the receipt keeps its own copy of the receipt, attached to its lines.
+        // The receipt is kept with the business, attached to every line.
         const byEntity = new Map<string, string[]>()
         if (d.lines) {
           const ids = await unwrap<string[]>(db().rpc('record_split_expense', {
             p_account: account, p_date: d.date, p_description: d.vendor.trim() || d.file.name,
-            p_lines: d.lines.map((l) => ({ entity: l.entity, expense_account: l.category, amount_minor: cents(l.amount)!.toString(), notes: l.note || null })),
+            p_lines: d.lines.map((l) => ({ entity, expense_account: l.category, amount_minor: cents(l.amount)!.toString(), notes: l.note || null })),
             p_vendor: d.vendor.trim() || null, p_owner_treatment: personal ? treatment : null,
           }))
-          d.lines.forEach((l, i) => byEntity.set(l.entity, [...(byEntity.get(l.entity) ?? []), ids[i]]))
+          byEntity.set(entity, ids)
         } else {
           const detail = await unwrap<string>(db().rpc('record_manual_expense', {
             p_account: account, p_date: d.date, p_amount_minor: parseMoney(d.amount).toString(),
@@ -141,7 +141,7 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <Field label="Whose costs are these?">
-            <Select value={entity} onChange={(e) => { setEntity(e.target.value); setDrafts((ds) => ds.map((d) => ({ ...d, category: '' }))) }}
+            <Select value={entity} onChange={(e) => { setEntity(e.target.value); setDrafts((ds) => ds.map((d) => ({ ...d, category: '', lines: d.lines?.map((l) => ({ ...l, entity: e.target.value, category: '' })) ?? null }))) }}
               options={[['', 'Choose a business…'], ...(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)]} />
           </Field>
           <Field label="Paid from">
@@ -199,12 +199,10 @@ export function ReceiptBatch({ defaultEntity, onClose }: { defaultEntity?: strin
                   {d.lines && (
                     <div className="mt-3 space-y-2 rounded-lg bg-page p-3">
                       {d.lines.map((l) => (
-                        <div key={l.key} className="grid grid-cols-[1fr_1fr_1fr_6rem_auto] gap-2">
+                        <div key={l.key} className="grid grid-cols-[1fr_1fr_6rem_auto] gap-2">
                           <Input aria-label="Line description" placeholder="What it was" disabled={locked} value={l.note} onChange={(e) => setLine(d, l.key, { note: e.target.value })} />
-                          <Select aria-label="Business" disabled={locked} value={l.entity} onChange={(e) => setLine(d, l.key, { entity: e.target.value, category: '' })}
-                            options={(entities.data ?? []).map((x) => [x.id, x.legal_name] as const)} />
                           <Select aria-label="Line category" disabled={locked} value={l.category} onChange={(e) => setLine(d, l.key, { category: e.target.value })}
-                            options={[['', 'Category…'], ...categoriesFor(l.entity).map((a) => [a.id, a.name] as const)]} />
+                            options={[['', 'Category…'], ...categoriesFor(entity).map((a) => [a.id, a.name] as const)]} />
                           <Input aria-label="Line amount" inputMode="decimal" className="tabular" disabled={locked} value={l.amount} onChange={(e) => setLine(d, l.key, { amount: e.target.value })} />
                           <button className="px-1 text-muted hover:text-problem" aria-label="Remove line" disabled={locked}
                             onClick={() => { const rest = d.lines!.filter((x) => x.key !== l.key); update(d.key, { lines: rest.length >= 2 ? rest : null }) }}>×</button>

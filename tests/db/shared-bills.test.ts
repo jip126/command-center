@@ -1,4 +1,4 @@
-// Shared bills and utilities: recurring costs (phone, internet, AI, rent...) split across businesses.
+// CODB bills: recurring costs (phone, internet, AI, rent...). Each payment goes to one business (Patrick 2026-12-15).
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { as, asCommit, createEntity, createTestDb, createUser, type Db } from './harness'
 
@@ -26,7 +26,7 @@ async function makeBill(q: (s: string, p?: unknown[]) => Promise<{ rows: Record<
   const bill = (await q(`insert into shared_bills (name, vendor, category_code, billing_frequency, next_due_date, split_method, paying_financial_account_id)
                          values ('Home office internet', 'Fiber Co', $1, 'monthly', $2, $3, $4) returning id`,
     [opts.code ?? '7420', opts.due === undefined ? '2026-12-15' : opts.due, opts.method ?? 'equal', card])).rows[0].id as string
-  for (const [e, w] of opts.weights ?? [[alpha, 1], [beta, 1], [gamma, 1]]) {
+  for (const [e, w] of opts.weights ?? [[alpha, 1]]) {
     await q('insert into shared_bill_members (bill_id, entity_id, weight) values ($1, $2, $3)', [bill, e, w])
   }
   return bill
@@ -39,33 +39,26 @@ test('every business gets the utilities and rent categories', async () => {
     'Utilities: air conditioning and HVAC service', 'Utilities: other'])
 })
 
-test('paying a shared bill splits it evenly to the cent, posts each share as a utility, and moves the due date on', async () => {
+test('paying a CODB bill posts the whole amount to its business as a utility, and moves the due date on', async () => {
   await as(db, owner, async (q) => {
     const bill = await makeBill(q)
     await q(`select pay_shared_bill($1, '2026-12-14', 10000, null, 'due_to_owner')`, [bill])
-    const reg = (await q(`select entity_id, account_name, amount_minor::int as a, paid_by, vendor from expense_register order by a desc, entity_id`)).rows
-    expect(reg.map((r) => r.a)).toEqual([3334, 3333, 3333])
-    expect(new Set(reg.map((r) => r.account_name))).toEqual(new Set(['Utilities: internet']))
-    expect(reg.every((r) => r.paid_by === 'owner_personal' && r.vendor === 'Fiber Co')).toBe(true)
+    const reg = (await q(`select entity_id, account_name, amount_minor::int as a, paid_by, vendor from expense_register`)).rows
+    expect(reg).toEqual([{ entity_id: alpha, account_name: 'Utilities: internet', a: 10000, paid_by: 'owner_personal', vendor: 'Fiber Co' }])
     const b = (await q('select next_due_date::text as d from shared_bills where id = $1', [bill])).rows[0]
     expect(b.d).toBe('2027-01-15')
-    expect((await q('select count(*)::int as n from shared_bill_payments where bill_id = $1', [bill])).rows[0].n).toBe(1)
+    const s = (await q('select entity_id from shared_bill_payment_status where bill_id = $1', [bill])).rows
+    expect(s).toEqual([{ entity_id: alpha }])
   })
 })
 
-test('a percentage split follows the weights, and one business alone gets a plain expense', async () => {
+test('a payment can go to another business than the item\'s, and an item has only one business', async () => {
   await as(db, owner, async (q) => {
-    const bill = await makeBill(q, { code: '7400', method: 'percent', weights: [[alpha, 50], [beta, 30], [gamma, 20]] })
-    await q(`select pay_shared_bill($1, '2026-12-01', 150000, null, 'contribution')`, [bill])
+    const bill = await makeBill(q, { code: '7400', due: null })
+    await q(`select pay_shared_bill($1, '2026-12-01', 150000, null, 'contribution', null, $2)`, [bill, beta])
     const reg = (await q(`select entity_id, amount_minor::int as a from expense_register where account_code = '7400'`)).rows
-    const by = Object.fromEntries(reg.map((r) => [r.entity_id, r.a]))
-    expect([by[alpha], by[beta], by[gamma]]).toEqual([75000, 45000, 30000])
-
-    const solo = await makeBill(q, { code: '7410', weights: [[beta, 1]], due: null })
-    await q(`select pay_shared_bill($1, '2026-12-02', 4599, null, 'due_to_owner')`, [solo])
-    const r = (await q(`select entity_id, amount_minor::int as a from expense_register where account_code = '7410'`)).rows
-    expect(r).toEqual([{ entity_id: beta, a: 4599 }])
-    expect((await q('select next_due_date from shared_bills where id = $1', [solo])).rows[0].next_due_date).toBeNull()
+    expect(reg).toEqual([{ entity_id: beta, a: 150000 }])
+    await expect(q('insert into shared_bill_members (bill_id, entity_id) values ($1, $2)', [bill, gamma])).rejects.toThrow(/duplicate key/)
   })
 })
 
@@ -91,8 +84,8 @@ test('someone without access to the businesses cannot see or pay the bill', asyn
   })
   await as(db, owner, async (q) => {
     const shares = (await q('select entity_id, fraction::float as f from shared_bill_shares where bill_id = $1', [bill])).rows
-    expect(shares).toHaveLength(3)
-    expect(shares[0].f).toBeCloseTo(1 / 3, 5)
+    expect(shares).toHaveLength(1)
+    expect(shares[0].f).toBe(1)
   })
 })
 
@@ -144,8 +137,8 @@ test('a logged bill can be edited: books reversed and re-recorded, bill copy and
     const docNow = (await q(`select d.receipt_document_id from expense_details d join shared_bill_payments p on p.source_transaction_id = d.source_transaction_id
                              where p.id = $1 and d.entity_id = $2 and d.status = 'posted'`, [fresh, alpha])).rows[0].receipt_document_id
     expect(docNow).toBe(doc)
-    const net = (await q(`select sum(amount_minor)::int as n from expense_register where account_code = '7410' and entity_id in ($1, $2, $3)`, [alpha, beta, gamma])).rows[0].n
-    expect(net).toBe(9300)
+    const net = (await q(`select entity_id, sum(amount_minor)::int as n from expense_register where account_code = '7410' group by entity_id`)).rows
+    expect(net).toEqual([{ entity_id: alpha, n: 9300 }])
     expect((await q('select next_due_date::text as d from shared_bills where id = $1', [bill])).rows[0].d).toBe('2027-03-15')
   })
 })
