@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate, today } from '../../lib/dates'
-import { formatMoney, parseMoney, sum, toDecimal, type Cents } from '../../lib/money'
+import { formatMoney, parseMoney, toDecimal, type Cents } from '../../lib/money'
 import { Badge, Button, Card, Dialog, DialogFooter, ErrorNote, Field, Input, PageHeader, Select, Table, Td, TextArea } from '../../ui/kit'
 import { useEntities } from '../entities/api'
 import { byBusinessName, existedOn } from '../entities/types'
@@ -13,7 +13,7 @@ import { parseBill } from './bill'
 import { LoggedAsExpenses } from './LoggedAsExpenses'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  billFrequencies, billKinds, monthlyOf, paymentLines, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
+  billFrequencies, billKinds, paymentLines, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
   billBelongsElsewhere, billExpectedIn, billingSections, isMissing, latestPeriod, monthAfter, openMonth, useSetBillBegins, useStoredReceiptAsBill, useStoredReceipts, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
@@ -74,7 +74,6 @@ export function Codb() {
   const [uploading, setUploading] = useState<SharedBill | null>(null)
   const list = (bills.data ?? []).filter((b) => showEnded || b.status !== 'ended')
   const active = list.filter((b) => b.status === 'active')
-  const monthly = sum(active.filter((b) => b.typical_amount_minor).map((b) => monthlyOf(BigInt(b.typical_amount_minor!), b.billing_frequency)))
   const untracked = billKinds.filter((k) => k.code !== '7490' && !(bills.data ?? []).some((b) => b.status !== 'ended' && b.category_code === k.code))
   const paid = (b: SharedBill, m: string) => (payments.data ?? []).filter((p) => p.bill_id === b.id && p.period_month === m)
   const needs = codbNeeds(active, payments.data ?? [], months)
@@ -86,13 +85,8 @@ export function Codb() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="CODB" />
-      <div className="mb-4 flex items-center justify-between">
-        <p className="text-sm text-muted">
-          {active.length} tracked{monthly > 0n ? `, usually about ${formatMoney(monthly)} a month` : ''}
-        </p>
-        <Button onClick={() => setEditing({ name: '', category_code: '7490' })}>Add an item</Button>
-      </div>
+      <div className="pr-20"><PageHeader title="CODB"
+        actions={<Button onClick={() => setEditing({ name: '', category_code: '7490' })}>Add an item</Button>} /></div>
       {needs.length > 0 && (
         <div className="mb-4 rounded-2xl border border-attention/30 bg-attention-soft px-5 py-3 text-sm">
           <p className="font-medium text-attention">{needs.length === 1 ? '1 bill needs' : `${needs.length} bills need`} attention</p>

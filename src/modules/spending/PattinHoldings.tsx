@@ -20,7 +20,7 @@ export const SHARED_NAME = 'Pattin Holdings'
 export function PattinHoldings() {
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title={SHARED_NAME} subtitle="Purchases on the business credit card, waiting to be assigned to a business." />
+      <PageHeader title={SHARED_NAME} />
       <CardInbox />
     </div>
   )

@@ -28,7 +28,6 @@ export function Dashboard() {
   return (
     <div className="mx-auto max-w-6xl">
       <h1 className="text-2xl font-semibold">Portfolio</h1>
-      <p className="mt-1 text-muted">A combined management view. Not consolidated financial statements.</p>
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (
           <Link key={c.title} to={c.to ?? '/businesses'} className="rounded-2xl border border-line bg-card p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-accent/40">
