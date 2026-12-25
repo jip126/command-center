@@ -9,7 +9,7 @@ let owner: string
 let other: string
 let alpha: string
 let card: string
-const sql = readFileSync(join(import.meta.dirname, '../../supabase/migrations/20261225200000_expenses_as_codb_bills.sql'), 'utf8')
+const sql = readFileSync(join(import.meta.dirname, '../../supabase/migrations/20261225183000_expenses_as_codb_bills.sql'), 'utf8')
 const move = sql.slice(sql.indexOf('do $$'))
 
 beforeAll(async () => {
