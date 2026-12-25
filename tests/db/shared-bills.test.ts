@@ -121,6 +121,23 @@ test('CODB: a payment is logged against its month, and a missing or unattached b
   })
 })
 
+test('moving the month a bill begins clears bell alerts for the months before it', async () => {
+  await as(db, owner, async (q) => {
+    const b = await makeBill(q, { code: '7430', due: null })
+    const missing = async () => {
+      await q('select refresh_notifications()')
+      return (await q(`select 1 from notifications where dedupe_key like 'codb_missing:' || $1 || ':%'`, [b])).rows.length
+    }
+    const begins = (month: string) => q(`update shared_bills set tracked_since = date_trunc('month', current_date) + $2::interval where id = $1`, [b, month])
+    await begins('-3 months')
+    expect(await missing()).toBe(1)
+    await begins('0 months')
+    expect(await missing()).toBe(0)
+    await begins('-1 month')
+    expect(await missing()).toBe(1)
+  })
+})
+
 test('a logged bill can be edited: books reversed and re-recorded, bill copy and due date kept', async () => {
   await as(db, owner, async (q) => {
     const bill = await makeBill(q, { code: '7410', due: '2027-02-15' })
