@@ -148,6 +148,24 @@ export function useUpdateSharedBillPayment() {
   })
 }
 
+export type StoredReceipt = { document_id: string; title: string; file_name: string; document_date: string; likely: boolean }
+
+/** Files already stored that aren't on any expense, the likeliest for this bill first. */
+export const useStoredReceipts = (paymentId: string | undefined) =>
+  useQuery({
+    queryKey: ['documents', 'for_bill', paymentId],
+    enabled: !!paymentId,
+    queryFn: () => unwrap<StoredReceipt[]>(db().rpc('stored_receipts_for_bill', { p_payment: paymentId })),
+  })
+
+export function useStoredReceiptAsBill() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { payment: string; document: string }) => unwrap(db().rpc('use_stored_receipt', { p_payment: v.payment, p_document: v.document })),
+    onSuccess: () => { invalidate(qc); void qc.invalidateQueries({ queryKey: ['documents'] }) },
+  })
+}
+
 export function useVoidSharedBillPayment() {
   const qc = useQueryClient()
   return useMutation({
@@ -199,6 +217,19 @@ export const isMissing = (b: Pick<SharedBill, 'id' | 'status' | 'tracked_since' 
 export function monthAfter(month: string): string {
   const [y, m] = month.split('-').map(Number)
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+}
+
+/**
+ * The month a new bill counts for (Patrick 2026-12-25): the month given, or for a
+ * monthly bill whose month already has one, the month after if that one is free.
+ * The database applies the same rule (private.open_bill_month).
+ */
+export function openMonth(b: { id: string; billing_frequency: string }, month: string,
+  payments: Pick<SharedBillPayment, 'bill_id' | 'period_month' | 'payment_id'>[], except?: string): string {
+  const taken = (m: string) => payments.some((p) => p.bill_id === b.id && p.period_month === m && p.payment_id !== except)
+  if (b.billing_frequency !== 'monthly' || !taken(month)) return month
+  const next = monthAfter(month)
+  return taken(next) ? month : next
 }
 
 /** CODB sections by how often a bill comes (Patrick 2026-12-12). */

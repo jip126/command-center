@@ -21,7 +21,7 @@ export function LoggedAsExpenses() {
   const use = useMutation({
     mutationFn: (m: Match) => unwrap<string>(db().rpc('use_expense_as_bill', {
       p_detail: m.detail_id, p_bill: m.bill_id, p_period: m.period_month, p_replace: m.same_amount_payment })),
-    onSuccess: () => { for (const k of ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'transactions', 'expenses']) void qc.invalidateQueries({ queryKey: [k] }) },
+    onSuccess: () => { for (const k of ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'transactions', 'expenses', 'documents']) void qc.invalidateQueries({ queryKey: [k] }) },
   })
   const list = matches.data ?? []
   if (!list.length) return null
@@ -38,8 +38,9 @@ export function LoggedAsExpenses() {
               <div className="text-xs text-muted">
                 {m.label}, paid {formatDate(m.paid_on)}, {m.has_receipt ? 'receipt attached' : 'no receipt'}.
                 {m.same_amount_payment
-                  ? ` This month already has a bill for the same amount${m.same_amount_has_bill ? ', with its own copy attached' : ''}. Using this one replaces it.`
-                  : m.month_has_bill ? ' This month already has another bill. Using this one adds to it.' : ''}
+                  ? ` The same amount is already logged around that date${m.same_amount_has_bill ? ', with its own copy attached' : ''}. Using this one replaces it.`
+                  : m.month_has_bill ? ' This month already has another bill. Using this one adds to it.'
+                    : m.period_month.slice(0, 7) !== m.paid_on.slice(0, 7) ? ` ${month(`${m.paid_on.slice(0, 7)}-01`)} already has its bill, so this one counts for the next month.` : ''}
               </div>
             </div>
             <Button variant="secondary" disabled={use.isPending} onClick={() => use.mutate(m)}>

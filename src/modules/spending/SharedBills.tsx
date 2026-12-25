@@ -14,7 +14,7 @@ import { LoggedAsExpenses } from './LoggedAsExpenses'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
-  billBelongsElsewhere, billExpectedIn, billingSections, isMissing, latestPeriod, monthAfter, useSetBillBegins, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
+  billBelongsElsewhere, billExpectedIn, billingSections, isMissing, latestPeriod, monthAfter, openMonth, useSetBillBegins, useStoredReceiptAsBill, useStoredReceipts, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
 const statusLabel = { active: 'Active', paused: 'Paused', ended: 'Ended' } as const
@@ -33,6 +33,13 @@ function codbMonths(bills: SharedBill[] | undefined): string[] {
   const all = lastMonths(24)
   const from = earliest ? all.findIndex((m) => m >= earliest) : -1
   return all.slice(Math.min(from < 0 ? 18 : from, 18))
+}
+/** The grid's months: those plus next month, or as far ahead as a bill is already logged (at most a year). */
+function gridMonths(months: string[], payments: SharedBillPayment[]): string[] {
+  const latest = payments.map((p) => p.period_month).sort().pop() ?? ''
+  const out = [...months, monthAfter(months[months.length - 1])]
+  while (out[out.length - 1] < latest && out.length < months.length + 12) out.push(monthAfter(out[out.length - 1]))
+  return out
 }
 /** When a past bill was probably paid: its due date if that has passed, else today. */
 const paidDateGuess = (due: string | null) => (due && due <= today() ? due : today())
@@ -58,6 +65,7 @@ export function Codb() {
   const months = codbMonths(bills.data)
   const thisMonth = months[months.length - 1]
   const payments = useSharedBillPayments(months[0])
+  const columns = gridMonths(months, payments.data ?? [])
   const [editing, setEditing] = useState<Partial<SharedBill> | null>(null)
   const [paying, setPaying] = useState<{ bill: SharedBill; period: string; editing?: SharedBillPayment } | null>(null)
   const [attaching, setAttaching] = useState<Need | null>(null)
@@ -108,7 +116,7 @@ export function Codb() {
             <thead>
               <tr className="border-b border-line text-left text-muted">
                 <th className="py-2 pr-3 font-medium">Item</th>
-                {months.map((m, i) => <th key={m} className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{monthLabel(m)}{i === 0 || m.slice(5, 7) === '01' ? ` ${m.slice(0, 4)}` : ''}</th>)}
+                {columns.map((m, i) => <th key={m} className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{monthLabel(m)}{i === 0 || m.slice(5, 7) === '01' ? ` ${m.slice(0, 4)}` : ''}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -117,7 +125,7 @@ export function Codb() {
                 if (rows.length === 0 && (sec.key !== 'monthly' || untracked.length === 0)) return null
                 return (
                 <Fragment key={sec.key}>
-                <tr><td colSpan={months.length + 1} className="pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-muted">{sec.title}</td></tr>
+                <tr><td colSpan={columns.length + 1} className="pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-muted">{sec.title}</td></tr>
               {rows.map((b) => (
                 <Fragment key={b.id}>
                   <tr className={b.status !== 'active' ? 'opacity-60' : ''}>
@@ -131,13 +139,13 @@ export function Codb() {
                       </div>
                       <div className="text-xs text-muted">{chargedTo(b)}</div>
                       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        {b.status !== 'ended' && <button type="button" className="font-medium text-accent" onClick={() => setPaying({ bill: b, period: thisMonth })}>Log a bill</button>}
+                        {b.status !== 'ended' && <button type="button" className="font-medium text-accent" onClick={() => setPaying({ bill: b, period: openMonth(b, thisMonth, payments.data ?? []) })}>Log a bill</button>}
                         {b.status !== 'ended' && <button type="button" className="font-medium text-accent" onClick={() => setUploading(b)}>Upload bills</button>}
                         <button type="button" className="text-muted hover:text-ink" onClick={() => setEditing(b)}>Edit</button>
                         <button type="button" className="text-muted hover:text-ink" onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? 'Hide history' : 'History'}</button>
                       </div>
                     </td>
-                    {months.map((m) => {
+                    {columns.map((m) => {
                       const ps = paid(b, m)
                       const missing = isMissing(b, m, thisMonth, payments.data ?? [])
                       const offMonth = b.billing_frequency === 'quarterly' && !billExpectedIn(b, m, latestPeriod(b, payments.data ?? []))
@@ -145,8 +153,11 @@ export function Codb() {
                         <td key={m} className="whitespace-nowrap px-1.5 py-2.5 text-right align-top">
                           {ps.length ? (
                             <div>
-                              <button type="button" title="Edit this bill" className="tabular hover:text-accent hover:underline"
-                                onClick={() => setPaying({ bill: b, period: m, editing: ps[0] })}>{formatMoney(sum(ps.map((p) => BigInt(p.amount_minor))))}</button>
+                              {ps.map((p) => (
+                                <button key={p.payment_id} type="button" title={`Edit this bill, paid ${formatDate(p.paid_on)}`}
+                                  className="tabular block w-full text-right hover:text-accent hover:underline"
+                                  onClick={() => setPaying({ bill: b, period: m, editing: p })}>{formatMoney(BigInt(p.amount_minor))}</button>
+                              ))}
                               {!b.needs_bill ? null : ps.every((p) => p.has_bill)
                                 ? <ViewBill payments={ps} />
                                 : <button type="button" className="block w-full text-right text-xs text-attention underline"
@@ -166,13 +177,13 @@ export function Codb() {
                       )
                     })}
                   </tr>
-                  {open === b.id && <tr><td colSpan={months.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} onEdit={(p) => setPaying({ bill: b, period: p.period_month, editing: p })} /></td></tr>}
+                  {open === b.id && <tr><td colSpan={columns.length + 1} className="bg-stone-50 px-4 py-3"><PaymentHistory bill={b} onEdit={(p) => setPaying({ bill: b, period: p.period_month, editing: p })} /></td></tr>}
                 </Fragment>
               ))}
               {sec.key === 'monthly' && !bills.isLoading && untracked.map((k) => (
                 <tr key={k.code} className="text-muted">
                   <td className="py-2.5 pr-3">{k.label}<div className="text-xs">Not tracked yet</div></td>
-                  <td colSpan={months.length} className="py-2 text-right">
+                  <td colSpan={columns.length} className="py-2 text-right">
                     <Button variant="secondary" onClick={() => setEditing({ name: k.label, category_code: k.code })}>Start tracking</Button>
                   </td>
                 </tr>
@@ -201,6 +212,9 @@ function AttachBill({ need, onClose }: { need: Need; onClose: () => void }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const qc = useQueryClient()
+  const open = need.payments.filter((p) => !p.has_bill)
+  const stored = useStoredReceipts(open[0]?.payment_id)
+  const attachStored = useStoredReceiptAsBill()
   async function save() {
     if (!file) return
     setSaving(true); setError(null)
@@ -218,7 +232,25 @@ function AttachBill({ need, onClose }: { need: Need; onClose: () => void }) {
     <Dialog open title={`Attach the ${monthLabel(need.month, true)} bill`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">{need.bill.name}. The bill is kept with the payment.</p>
       <ReceiptPicker file={file} onFile={setFile} onGuess={() => {}} />
-      <ErrorNote error={error} />
+      {!!stored.data?.length && !file && (
+        <div className="mt-4 text-sm">
+          <p className="font-medium">Or use a file you already uploaded</p>
+          <ul className="mt-1 max-h-56 divide-y divide-line overflow-y-auto">
+            {stored.data.map((r) => (
+              <li key={r.document_id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <button type="button" className="block max-w-full truncate text-left text-accent underline" title="Open the file"
+                    onClick={() => { setError(null); openDocument(r.document_id).catch(setError) }}>{r.title}</button>
+                  <p className="truncate text-xs text-muted">{r.file_name}, {formatDate(r.document_date)}</p>
+                </div>
+                <Button type="button" variant="secondary" disabled={attachStored.isPending || saving}
+                  onClick={() => attachStored.mutate({ payment: open[0].payment_id, document: r.document_id }, { onSuccess: onClose })}>Use this</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ErrorNote error={error ?? attachStored.error} />
       <DialogFooter>
         <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
         <Button type="button" disabled={!file || saving || (!!file && file.size > MAX_BYTES)} onClick={() => void save()}>{saving ? 'Saving…' : 'Attach'}</Button>
@@ -387,6 +419,8 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   const setBegins = useSetBillBegins()
   const mine = (history.data ?? []).filter((p) => p.bill_id === bill.id)
   const notBegun = !editing && !!history.data && isMissing(bill, period, lastMonths(1)[0], mine) && !mine.some((p) => p.period_month <= period)
+  const already = mine.some((p) => p.period_month === `${f.month}-01` && p.payment_id !== editing?.payment_id)
+  const roll = openMonth(bill, `${f.month}-01`, mine, editing?.payment_id)
   const cents = tryCents(f.amount)
   const payer = isPersonalChoice(f.account) ? { ownership: 'personal' } : accounts.data?.find((a) => a.id === f.account)
   const personal = payer?.ownership === 'personal'
@@ -443,7 +477,8 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
             <ReceiptPicker file={receipt} onFile={setReceipt} title="Attach the bill" onGuess={() => {}} onText={(text) => {
               setElsewhere(billBelongsElsewhere(text, bill, allBills.data ?? []))
               const g = parseBill(text)
-              setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ?? x.month, date: g.month ? paidDateGuess(g.dueDate) : x.date }))
+              setF((x) => ({ ...x, amount: g.amount ?? x.amount, month: g.month ? openMonth(bill, `${g.month}-01`, mine, editing?.payment_id).slice(0, 7) : x.month,
+                date: g.month ? paidDateGuess(g.dueDate) : x.date }))
             }} />
             {!receipt && <p className="-mt-2 text-xs text-muted">The amount and month are read from the bill. Check them before saving.</p>}
             {receipt && elsewhere && <p className="-mt-2 rounded-lg bg-attention-soft px-3 py-2 text-sm text-attention">
@@ -453,6 +488,12 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
         <Field label="Bill for" hint="The month this bill covers">
           <Input type="month" required value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} />
         </Field>
+        {already && (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-attention-soft px-3 py-2 text-sm">
+            <span>{monthLabel(`${f.month}-01`, true)} already has a bill.</span>
+            {roll !== `${f.month}-01` && <Button type="button" variant="secondary" onClick={() => setF({ ...f, month: roll.slice(0, 7) })}>Count it for {monthLabel(roll, true)}</Button>}
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Amount paid"><Input required autoFocus inputMode="decimal" className="tabular" placeholder="0.00" value={f.amount}
             onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
@@ -560,13 +601,18 @@ function UploadBills({ bill, onClose }: { bill: SharedBill; onClose: () => void 
     const fresh = picked.map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, status: 'reading' as const, month: '', amount: '', date: today() }))
     setRows((rs) => [...rs, ...fresh])
     const ocr = await import('./ocr').catch(() => null)
+    // Bills already logged, plus the ones in this batch, so two never land on one month unnoticed.
+    const taken = [...(existing.data ?? []), ...rows.filter((r) => r.month && r.status !== 'saved')
+      .map((r) => ({ bill_id: (r.moveTo && r.elsewhere ? r.elsewhere : bill).id, period_month: `${r.month}-01`, payment_id: r.key }))]
     for (const r of fresh) {
       try {
         if (!ocr) throw new Error('The receipt reader did not load.')
         const text = await ocr.extractReceiptText(r.file, () => {}, () => {})
         const g = parseBill(text)
         const elsewhere = billBelongsElsewhere(text, bill, allBills.data ?? []) ?? undefined
-        patch(r.key, { status: 'ready', month: g.month ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today(),
+        const month = g.month ? openMonth(elsewhere ?? bill, `${g.month}-01`, taken) : null
+        if (month) taken.push({ bill_id: (elsewhere ?? bill).id, period_month: month, payment_id: r.key })
+        patch(r.key, { status: 'ready', month: month?.slice(0, 7) ?? '', amount: g.amount ?? '', date: g.month ? paidDateGuess(g.dueDate) : today(),
           elsewhere, moveTo: !!elsewhere })
       } catch {
         patch(r.key, { status: 'ready', error: "Couldn't read this one. Fill in the month and amount." })
