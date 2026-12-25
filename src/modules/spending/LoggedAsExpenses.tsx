@@ -28,7 +28,6 @@ export function LoggedAsExpenses() {
   return (
     <div className="mb-4 rounded-2xl border border-line bg-white px-5 py-3 text-sm">
       <p className="font-medium">Already logged as expenses</p>
-      <p className="text-muted">These look like bills for items below. Use one as the bill and its receipt moves with it, so you don't log it again.</p>
       <ul className="mt-2 divide-y divide-line">
         {(all ? list : list.slice(0, 6)).map((m) => (
           <li key={m.detail_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">

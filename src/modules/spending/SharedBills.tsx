@@ -86,11 +86,10 @@ export function Codb() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="CODB"
-        subtitle="Cost of doing business: electricity, internet, phone, AI tools, trash, rent and the like. Each bill goes to one business. Log each bill and attach it; anything missing is flagged. Quarterly bills are expected every third month." />
+      <PageHeader title="CODB" />
       <div className="mb-4 flex items-center justify-between">
         <p className="text-sm text-muted">
-          {active.length} tracked{monthly > 0n ? `, usually about ${formatMoney(monthly)} a month` : ''}. Each payment goes into one business's books.
+          {active.length} tracked{monthly > 0n ? `, usually about ${formatMoney(monthly)} a month` : ''}
         </p>
         <Button onClick={() => setEditing({ name: '', category_code: '7490' })}>Add an item</Button>
       </div>
