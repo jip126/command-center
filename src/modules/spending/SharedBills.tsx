@@ -10,6 +10,7 @@ import { isAutoPersonal, isPersonalChoice, payFromValue, personalChoices, resolv
 import { ReceiptPicker } from './ReceiptPicker'
 import { BusinessPicker } from './BusinessPicker'
 import { parseBill } from './bill'
+import { LoggedAsExpenses } from './LoggedAsExpenses'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
@@ -100,6 +101,7 @@ export function Codb() {
           </ul>
         </div>
       )}
+      <LoggedAsExpenses />
       <Card>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
