@@ -14,7 +14,7 @@ import { LoggedAsExpenses } from './LoggedAsExpenses'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   billFrequencies, billKinds, monthlyOf, paymentLines, useBillPaymentHistory, useSaveSharedBill, usePaySharedBill,
-  billBelongsElsewhere, billExpectedIn, billingSections, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
+  billBelongsElsewhere, billExpectedIn, billingSections, isMissing, latestPeriod, monthAfter, useSetBillBegins, useSharedBillPayments, useSharedBills, useUpdateSharedBillPayment, useVoidSharedBillPayment, type SharedBill, type SharedBillPayment,
 } from './sharedBills'
 
 const statusLabel = { active: 'Active', paused: 'Paused', ended: 'Ended' } as const
@@ -34,24 +34,12 @@ function codbMonths(bills: SharedBill[] | undefined): string[] {
   const from = earliest ? all.findIndex((m) => m >= earliest) : -1
   return all.slice(Math.min(from < 0 ? 18 : from, 18))
 }
-/** Default "track from" month for a new item: March 2026 (Patrick is catching up from there), or 12 months back at most. */
-const defaultTrackFrom = () => { const back = lastMonths(12)[0]; return (back > '2026-03-01' ? back : '2026-03-01').slice(0, 7) }
 /** When a past bill was probably paid: its due date if that has passed, else today. */
 const paidDateGuess = (due: string | null) => (due && due <= today() ? due : today())
 const monthLabel = (m: string, withYear = false) =>
   new Date(`${m}T12:00:00`).toLocaleDateString('en-US', withYear ? { month: 'long', year: 'numeric' } : { month: 'short' })
 
 type Need = { bill: SharedBill; month: string; kind: 'missing' | 'attach'; payments: SharedBillPayment[] }
-
-const startMonth = (b: SharedBill) => b.tracked_since
-
-/** The latest month a bill was logged for, to keep a quarterly bill in step when it has no due date. */
-const latestPeriod = (b: SharedBill, payments: SharedBillPayment[]) =>
-  payments.filter((p) => p.bill_id === b.id).map((p) => p.period_month).sort().pop() ?? null
-
-/** Whether a month with no bill logged is flagged Missing: once it's over, for a month a bill is expected in. */
-const isMissing = (b: SharedBill, m: string, thisMonth: string, payments: SharedBillPayment[]) =>
-  b.status === 'active' && m < thisMonth && m >= startMonth(b) && billExpectedIn(b, m, latestPeriod(b, payments))
 
 /** Months that need attention once they are over: no bill logged when one is expected, or logged without the bill attached. */
 function codbNeeds(active: SharedBill[], payments: SharedBillPayment[], months: string[]): Need[] {
@@ -138,7 +126,8 @@ export function Codb() {
                       {b.status !== 'active' && <span className="ml-2"><Badge tone="neutral">{statusLabel[b.status]}</Badge></span>}
                       <div className="text-xs text-muted">
                         {[b.vendor, b.typical_amount_minor ? `usually ${money(b.typical_amount_minor)}` : null,
-                          billFrequencies.find(([k]) => k === b.billing_frequency)?.[1].toLowerCase()].filter(Boolean).join(' · ')}
+                          billFrequencies.find(([k]) => k === b.billing_frequency)?.[1].toLowerCase(),
+                          `${b.tracked_since > thisMonth ? 'begins' : 'began'} ${monthLabel(b.tracked_since, true)}`].filter(Boolean).join(' · ')}
                       </div>
                       <div className="text-xs text-muted">{chargedTo(b)}</div>
                       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
@@ -166,6 +155,8 @@ export function Codb() {
                           ) : b.status === 'ended' ? <span className="text-muted">—</span> : missing ? (
                             <button type="button" onClick={() => setPaying({ bill: b, period: m })}
                               className="rounded-md bg-problem-soft px-2 py-0.5 text-xs font-medium text-problem">Missing</button>
+                          ) : m < b.tracked_since ? (
+                            <span className="text-xs text-line" title={`This bill begins in ${monthLabel(b.tracked_since, true)}`}>·</span>
                           ) : offMonth ? (
                             <span className="text-xs text-line" title="No bill this month (billed every 3 months)">·</span>
                           ) : (
@@ -290,7 +281,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
     amount: initial.typical_amount_minor ? toDecimal(BigInt(initial.typical_amount_minor)) : '',
     billing_frequency: initial.billing_frequency ?? 'monthly', next_due_date: initial.next_due_date ?? '',
     account: payFromValue(initial.paying_financial_account_id, accounts.data ?? []), status: initial.status ?? 'active', notes: initial.notes ?? '',
-    tracked_since: (initial.tracked_since ?? '').slice(0, 7) || defaultTrackFrom(),
+    tracked_since: (initial.tracked_since ?? today()).slice(0, 7),
     needs_bill: initial.needs_bill ?? (initial.category_code ?? '7420') !== '7400',
   })
   const [business, setBusiness] = useState(initial.shared_bill_members?.[0]?.entity_id ?? '')
@@ -334,7 +325,7 @@ function BillForm({ initial, onClose }: { initial: Partial<SharedBill>; onClose:
             <Input inputMode="decimal" className="tabular" placeholder="0.00" value={f.amount} onChange={(e) => up({ amount: e.target.value })} />
           </Field>
           <Field label="Billed"><Select value={f.billing_frequency} onChange={(e) => up({ billing_frequency: e.target.value })} options={billFrequencies} /></Field>
-          <Field label="Track bills from" hint="Months from here on are flagged if no bill is logged">
+          <Field label="Bill begins" hint="Earlier months are never flagged as missing">
             <Input type="month" required value={f.tracked_since} onChange={(e) => up({ tracked_since: e.target.value })} />
           </Field>
           <Field label="Next due"><Input type="date" value={f.next_due_date} onChange={(e) => up({ next_due_date: e.target.value })} /></Field>
@@ -390,6 +381,12 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   const [problem, setProblem] = useState<unknown>(null)
   const [receiptError, setReceiptError] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
+  // Opened from a month flagged Missing: the bill may simply not have begun yet
+  // (Patrick 2026-12-25). Not offered once a bill is logged for that month or earlier.
+  const history = useSharedBillPayments('2000-01-01')
+  const setBegins = useSetBillBegins()
+  const mine = (history.data ?? []).filter((p) => p.bill_id === bill.id)
+  const notBegun = !editing && !!history.data && isMissing(bill, period, lastMonths(1)[0], mine) && !mine.some((p) => p.period_month <= period)
   const cents = tryCents(f.amount)
   const payer = isPersonalChoice(f.account) ? { ownership: 'personal' } : accounts.data?.find((a) => a.id === f.account)
   const personal = payer?.ownership === 'personal'
@@ -427,6 +424,16 @@ function PayBill({ bill, period, editing, onClose }: { bill: SharedBill; period:
   return (
     <Dialog open title={editing ? `Edit the ${bill.name} bill` : `Log the ${bill.name} bill`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        {notBegun && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-page px-3 py-2 text-sm">
+            <span>No bill for {monthLabel(period, true)} or earlier?</span>
+            <Button variant="secondary" disabled={setBegins.isPending || saving}
+              onClick={() => setBegins.mutate({ id: bill.id, month: monthAfter(period) }, { onSuccess: onClose })}>
+              Bill begins {monthLabel(monthAfter(period), true)}
+            </Button>
+            <ErrorNote error={setBegins.error} />
+          </div>
+        )}
         {editing?.has_bill ? (
           <p className="rounded-lg bg-good-soft px-3 py-2 text-sm">The attached bill stays with it. The books are updated to match.
             {editing.bill_document_id && <> <button type="button" className="font-medium text-accent underline"

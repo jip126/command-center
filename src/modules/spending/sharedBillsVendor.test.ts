@@ -25,3 +25,17 @@ describe('when a bill is expected', () => {
     expect(billExpectedIn({ billing_frequency: 'annual', next_due_date: '2027-01-01' }, '2026-10-01')).toBe(false)
   })
 })
+
+import { isMissing, monthAfter } from './sharedBills'
+
+describe('when a bill begins', () => {
+  it('never flags months before it, and flags finished months from it on', () => {
+    const bill = { id: 'b', status: 'active' as const, billing_frequency: 'monthly', next_due_date: null, tracked_since: '2026-10-01' }
+    const months = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']
+    expect(months.filter((m) => isMissing(bill, m, '2026-12-01', []))).toEqual(['2026-10-01', '2026-11-01'])
+    expect(months.filter((m) => isMissing({ ...bill, tracked_since: '2027-02-01' }, m, '2026-12-01', []))).toEqual([])
+  })
+  it('steps to the next month across a year end', () => {
+    expect([monthAfter('2026-09-01'), monthAfter('2026-12-01')]).toEqual(['2026-10-01', '2027-01-01'])
+  })
+})

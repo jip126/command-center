@@ -5,7 +5,9 @@ import type { Cents } from '../../lib/money'
 export type SharedBill = {
   id: string; name: string; vendor: string | null; category_code: string; typical_amount_minor: number | null
   billing_frequency: string; next_due_date: string | null; paying_financial_account_id: string | null
-  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string; tracked_since: string; needs_bill: boolean
+  split_method: 'equal' | 'percent'; status: 'active' | 'paused' | 'ended'; notes: string | null; created_at?: string
+  /** First of the month the bill begins; earlier months are never flagged as missing. */
+  tracked_since: string; needs_bill: boolean
   shared_bill_members: { entity_id: string; weight: number }[]
 }
 export type SharedBillPayment = { payment_id: string; bill_id: string; period_month: string; paid_on: string; amount_minor: number
@@ -37,7 +39,7 @@ export function monthlyOf(amount: Cents, frequency: string): Cents {
   }
 }
 
-const keys = ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'shared_bill_shares', 'transactions', 'expenses', 'financial_accounts', 'tasks']
+const keys = ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'shared_bill_shares', 'transactions', 'expenses', 'financial_accounts', 'tasks', 'notifications']
 const invalidate = (qc: ReturnType<typeof useQueryClient>) => { for (const k of keys) void qc.invalidateQueries({ queryKey: [k] }) }
 
 export const useSharedBills = () =>
@@ -99,6 +101,16 @@ export function useSaveSharedBill() {
       }
       return saved.id
     },
+    onSuccess: () => invalidate(qc),
+  })
+}
+
+/** Sets the month a bill begins (YYYY-MM-01). */
+export function useSetBillBegins() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, month }: { id: string; month: string }) =>
+      unwrap(db().from('shared_bills').update({ tracked_since: month }).eq('id', id).select('id').single()),
     onSuccess: () => invalidate(qc),
   })
 }
@@ -172,6 +184,21 @@ export function billExpectedIn(b: { billing_frequency: string; next_due_date: st
   const anchor = b.next_due_date ? `${b.next_due_date.slice(0, 7)}-01` : latestPeriod
   if (!anchor) return false
   return ((monthDiff(anchor, month) % 3) + 3) % 3 === 0
+}
+
+/** The latest month a bill was logged for, to keep a quarterly bill in step when it has no due date. */
+export const latestPeriod = (b: Pick<SharedBill, 'id'>, payments: Pick<SharedBillPayment, 'bill_id' | 'period_month'>[]) =>
+  payments.filter((p) => p.bill_id === b.id).map((p) => p.period_month).sort().pop() ?? null
+
+/** Whether a month with no bill logged is flagged Missing: once it's over, from the month the bill begins, when one is expected. */
+export const isMissing = (b: Pick<SharedBill, 'id' | 'status' | 'tracked_since' | 'billing_frequency' | 'next_due_date'>, month: string, thisMonth: string,
+  payments: Pick<SharedBillPayment, 'bill_id' | 'period_month'>[]) =>
+  b.status === 'active' && month < thisMonth && month >= b.tracked_since && billExpectedIn(b, month, latestPeriod(b, payments))
+
+/** The month after a first-of-month date (YYYY-MM-01). */
+export function monthAfter(month: string): string {
+  const [y, m] = month.split('-').map(Number)
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
 }
 
 /** CODB sections by how often a bill comes (Patrick 2026-12-12). */
