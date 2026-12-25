@@ -69,7 +69,6 @@ export function AllExpenses() {
   return (
     <div className="mx-auto max-w-6xl">
       <div className="pr-20"><PageHeader title="Expenses"
-        subtitle="Everything logged, by business. Choose what shows below; your choices are remembered."
         actions={<Button onClick={() => setAdding(true)}>Add expense</Button>} /></div>
       <EarlyExpenses onEdit={setEditing} />
 

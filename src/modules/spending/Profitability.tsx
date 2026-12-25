@@ -28,12 +28,7 @@ export function ProfitabilityOverview({ entities }: { entities: LegalEntity[] })
   return (
     <section className="mt-10">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">Profitability</h2>
-          <p className="text-sm text-muted">
-            Revenue versus expenses for each business, {period === null ? 'since its first recorded activity' : `in ${period}${period === thisYear ? ' so far' : ''}`}.
-          </p>
-        </div>
+        <h2 className="text-lg font-semibold">Profitability</h2>
         <div className="flex flex-wrap gap-1 rounded-xl bg-stone-100 p-1 text-sm" role="group" aria-label="Period">
           {[null, ...years].map((y) => (
             <button key={y ?? 'all'} onClick={() => setPeriod(y)} aria-pressed={period === y}
@@ -58,10 +53,6 @@ export function ProfitabilityOverview({ entities }: { entities: LegalEntity[] })
           {per.map(({ e, s }) => <ProfitRow key={e.id} entity={e} s={s} lifetime={period === null} />)}
         </div>
       )}
-      <p className="mt-3 text-xs text-muted">
-        Same numbers as each business's Cash Flow tab: revenue is deposits into its accounts; expenses are everything logged plus unsorted
-        withdrawals. Transfers and owner contributions or draws never count.
-      </p>
     </section>
   )
 }

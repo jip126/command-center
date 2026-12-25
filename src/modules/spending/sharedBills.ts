@@ -29,16 +29,6 @@ export const billKinds = [
 
 export const billFrequencies = [['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['annual', 'Yearly'], ['weekly', 'Weekly'], ['other', 'Irregular']] as const
 
-/** Rough monthly cost of a bill, for summaries. */
-export function monthlyOf(amount: Cents, frequency: string): Cents {
-  switch (frequency) {
-    case 'annual': return amount / 12n
-    case 'quarterly': return amount / 3n
-    case 'weekly': return (amount * 52n) / 12n
-    default: return amount
-  }
-}
-
 const keys = ['shared_bills', 'shared_bill_payments', 'shared_bill_history', 'shared_bill_shares', 'transactions', 'expenses', 'financial_accounts', 'tasks', 'notifications']
 const invalidate = (qc: ReturnType<typeof useQueryClient>) => { for (const k of keys) void qc.invalidateQueries({ queryKey: [k] }) }
 

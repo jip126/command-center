@@ -40,8 +40,8 @@ export function Businesses() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Businesses" subtitle="Each business keeps its own records, ledger and documents."
-        actions={<Button onClick={() => setAdding(true)}>Add business</Button>} />
+      <div className="pr-20"><PageHeader title="Businesses"
+        actions={<Button onClick={() => setAdding(true)}>Add business</Button>} /></div>
       <Card>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
